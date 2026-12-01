@@ -19,6 +19,7 @@ HTTP_OK = 200
 EXPECTED_WRITE_REFUSALS = {401, 403}
 MCP_VERSION = "2026-07-28"
 SKILL_NAME = "toolhub-discovery"
+SKILL_ARTIFACT_ID = "skill:a1c8149549faebb627c014641cd1586f40876e0746f8b93b251d66bf8dc9cf2f"
 SKILL_EXTENSION = "io.modelcontextprotocol/skills"
 SKILL_ROOT = Path(__file__).resolve().parents[1] / "skills" / SKILL_NAME
 
@@ -131,14 +132,24 @@ def _mcp(base_url: str, timeout: float, method: str, **params: Any) -> dict[str,
 
 def _skill_reference(base_url: str, timeout: float) -> tuple[str, str]:
     probe = Probe("skill catalog", f"/v1/catalog/artifacts/?artifact_type=skill&q={SKILL_NAME}")
-    rows = _fetch_json(probe, base_url, timeout).get("results", [])
-    artifact = next((row for row in rows if row.get("name") == SKILL_NAME), {})
-    evolved = artifact.get("evolved", {})
-    uri = evolved.get("mcp", {}).get("resource_uri", "")
-    digest = evolved.get("content_sha256", "")
-    if evolved.get("artifact_type") != "skill" or not uri.startswith("skill://toolhub-evolved/"):
+    rows = _fetch_json(probe, base_url, timeout).get("results")
+    if not isinstance(rows, list):
+        raise ValueError("the skill catalog did not return a result list")
+    artifacts = [row.get("evolved") for row in rows if isinstance(row, dict) and row.get("name") == SKILL_NAME]
+    evolved = next(
+        (item for item in artifacts if isinstance(item, dict) and item.get("artifact_id") == SKILL_ARTIFACT_ID), {}
+    )
+    mcp = evolved.get("mcp")
+    uri = mcp.get("resource_uri", "") if isinstance(mcp, dict) else ""
+    digest = evolved.get("content_sha256")
+    if evolved.get("artifact_type") != "skill" or not isinstance(uri, str):
         raise ValueError("the skill catalog has no published Toolhub Discovery reference")
-    if len(digest) != 64 or not uri.endswith(f"/{SKILL_NAME}/SKILL.md"):
+    if (
+        not isinstance(digest, str)
+        or len(digest) != 64
+        or not uri.startswith("skill://toolhub-evolved/")
+        or not uri.endswith(f"/{digest}/{SKILL_NAME}/SKILL.md")
+    ):
         raise ValueError("the published skill reference is incomplete")
     return uri, digest
 

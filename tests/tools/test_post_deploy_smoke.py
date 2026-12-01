@@ -95,8 +95,6 @@ def test_run_fetches_and_validates_every_probe(monkeypatch):
 @pytest.mark.parametrize("tamper", [False, True])
 def test_skill_smoke_discovers_and_reads_the_deployed_bundle(tmp_path, monkeypatch, tamper):
     monkeypatch.setattr(smoke, "SKILL_ROOT", tmp_path)
-    root_uri = f"skill://toolhub-evolved/source/revision/{smoke.SKILL_NAME}/"
-    uri = root_uri + "SKILL.md"
     files = {"SKILL.md": b"# Catalog discovery\n", "references/catalog.md": b"Use site search.\n"}
     (tmp_path / "references").mkdir()
     for relative, content in files.items():
@@ -106,6 +104,8 @@ def test_skill_smoke_discovers_and_reads_the_deployed_bundle(tmp_path, monkeypat
         for relative, data in files.items()
     ]
     digest = hashlib.sha256(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    root_uri = f"skill://toolhub-evolved/source/{digest}/{smoke.SKILL_NAME}/"
+    uri = root_uri + "SKILL.md"
     results = {
         "server/discover": {
             "protocolVersion": smoke.MCP_VERSION,
@@ -134,7 +134,12 @@ def test_skill_smoke_discovers_and_reads_the_deployed_bundle(tmp_path, monkeypat
             return 200, encoded({
                 "results": [{
                     "name": smoke.SKILL_NAME,
-                    "evolved": {"artifact_type": "skill", "content_sha256": digest, "mcp": {"resource_uri": uri}},
+                    "evolved": {
+                        "artifact_type": "skill",
+                        "artifact_id": smoke.SKILL_ARTIFACT_ID,
+                        "content_sha256": digest,
+                        "mcp": {"resource_uri": uri},
+                    },
                 }],
             })
         body = json.loads(probe.body)
