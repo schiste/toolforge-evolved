@@ -41,6 +41,7 @@ from backend import (
     job_runs,
     outbound,
     skill_discovery,
+    skill_safety,
     source_authorship,
     source_hosts,
     tool_summaries,
@@ -284,13 +285,13 @@ def clone_repository(url: str, destination: Path) -> str:
     return _git(["rev-parse", "HEAD"], cwd=destination)
 
 
-def _tree_entries(repo: Path) -> list[tuple[str, str]]:
-    """List (oid, path) for regular files at HEAD without reading any blob."""
+def _git_tree_entries(repo: Path) -> list[tuple[str, str, str, str]]:
+    """List mode, kind, object ID, and path at HEAD without reading any blob."""
     # -z keeps paths intact when they contain newlines or quotes; the long
     # format is deliberately not used, because printing a blob's size requires
     # having the blob, which is itself a lazy fetch of everything.
     listing = _git(["ls-tree", "-r", "-z", "HEAD"], cwd=repo)
-    entries: list[tuple[str, str]] = []
+    entries: list[tuple[str, str, str, str]] = []
     for record in listing.split("\0"):
         if not record:
             continue
@@ -298,15 +299,31 @@ def _tree_entries(repo: Path) -> list[tuple[str, str]]:
         fields = meta.split()
         if len(fields) < MIN_TREE_FIELDS or not path:
             continue
-        mode, kind, oid = fields[0], fields[1], fields[2]
-        # Skips symlinks (120000) and submodule gitlinks (160000) by mode. The
-        # working-tree version had to delete symlinks from disk to stop the
-        # traversal following them off the checkout; a mode check cannot be
-        # raced and needs nothing materialized.
-        if kind != "blob" or mode not in REGULAR_FILE_MODES:
-            continue
-        entries.append((oid, path))
+        entries.append((fields[0], fields[1], fields[2], path))
+    return entries
+
+
+def _tree_entries(repo: Path) -> list[tuple[str, str]]:
+    """List only regular files, excluding symlinks and submodule gitlinks."""
+    entries = [
+        (oid, path)
+        for mode, kind, oid, path in _git_tree_entries(repo)
+        if kind == "blob" and mode in REGULAR_FILE_MODES
+    ]
     return sorted(entries, key=lambda entry: entry[1])
+
+
+def _skill_tracked_paths(repo: Path, files: list[dict[str, str]]) -> tuple[str, ...] | None:
+    """Get the full path inventory when source analysis observed a skill."""
+    if not any(file["path"].endswith("/SKILL.md") for file in files):
+        return None
+    try:
+        paths = tuple(path for _mode, _kind, _oid, path in _git_tree_entries(repo))
+    except (RepositoryScanError, OSError):
+        return None
+    # Git filenames need not be UTF-8. A lossily decoded listing cannot
+    # establish an exact inventory even if it matches the sampled filenames.
+    return None if any("\ufffd" in path for path in paths) else paths
 
 
 def _read_blobs(repo: Path, oids: list[str]) -> dict[str, bytes]:
@@ -421,6 +438,7 @@ class _Source:
     #: from the same fetch: the analyzer reports the rights and the default flag
     #: it declares, and re-deriving them there would mean reading the page twice.
     gadget_declaration: wiki_sources.GadgetDeclaration | None = None
+    skill_tracked_paths: tuple[str, ...] | None = None
 
 
 def _wiki_query(session: requests.Session, url: str) -> Any:  # noqa: ANN401 - one decoded API payload
@@ -642,11 +660,13 @@ def _acquire_clone(url: str) -> _Source:
     with tempfile.TemporaryDirectory(prefix="toolhub-repository-") as workspace:
         checkout = Path(workspace) / "checkout"
         head = clone_repository(git_target(url), checkout)
+        files = _read_repository_tree(checkout)
         return _Source(
             head=head,
-            files=_read_repository_tree(checkout),
+            files=files,
             context=_local_git_context([checkout]),
             authorship=_clone_authorship(checkout),
+            skill_tracked_paths=_skill_tracked_paths(checkout, files),
         )
 
 
@@ -961,6 +981,18 @@ def _decide(tool_name: str, url: str, head: str, *, force: bool) -> tuple[str, s
     with db.session_scope() as s:
         state = _state(s, tool_name)
         decided_head = _current_head(state, url)
+        if not force and decided_head and state.report_id is not None:
+            discovery = s.scalar(
+                select(SourceAnalysisReport.report["evolvedSkillsDiscovery"]).where(
+                    SourceAnalysisReport.id == state.report_id
+                )
+            )
+            if (
+                isinstance(discovery, dict)
+                and discovery.get("discovered")
+                and discovery.get("safetyPolicy") != skill_safety.POLICY_VERSION
+            ):
+                decided_head = ""
         if not force and head and head == decided_head:
             state.checked_at = utcnow()
             return "skipped", decided_head
@@ -1025,12 +1057,14 @@ def scan_tool(tool_name: str, record: dict[str, Any], *, force: bool = False) ->
             _skill_source(record, url, provider, head),
             run_id=f"{tool_name}:{head}",
             commit=head,
+            tracked_paths=acquired.skill_tracked_paths,
         )
         report["evolvedSkills"] = discovered_skills.catalog
         report["evolvedSkillsDiscovery"] = {
             "discovered": discovered_skills.discovered,
             "failed": discovered_skills.failed,
             "observedFiles": discovered_skills.observed_files,
+            "safetyPolicy": skill_safety.POLICY_VERSION,
         }
         _report_unknown_rights(tool_name, report)
         authorship = _merge_authorship(report, acquired.authorship)
