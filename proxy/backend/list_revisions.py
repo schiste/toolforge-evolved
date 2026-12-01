@@ -51,6 +51,7 @@ REASON_NO_TOOL_CHANGE = "no_tool_change"
 REASON_UNREADABLE = "unreadable_diff"
 REASON_RETRYABLE = "retryable_diff"
 RETRY_AFTER = timedelta(hours=1)
+RETRY_MAX_AGE = timedelta(days=7)
 RETRYABLE_STATUSES = {408, 429, *range(500, 600)}
 
 
@@ -67,19 +68,26 @@ def _is_list_row(row: Any) -> bool:  # noqa: ANN401 - untrusted activity JSON
     return str(row.get("content_type") or "").strip().lower() in LIST_CONTENT_TYPES
 
 
+def _utc_moment(raw: str) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(raw)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        return moment.astimezone(UTC)
+    except (ValueError, OverflowError):
+        return None
+
+
 def _utc_day(value: Any) -> str:  # noqa: ANN401 - untrusted activity JSON
     """Return the UTC calendar day a revision belongs to, as an ISO date."""
     raw = str(value or "").strip()
-    try:
-        moment = datetime.fromisoformat(raw)
-    except ValueError:
+    moment = _utc_moment(raw)
+    if moment is None:
         # An unreadable stamp groups with nothing but itself. Merging two days
         # into one row is a wrong statement about history; a duplicate row is
         # only a redundant one.
         return f"unparsed:{raw}"
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=UTC)
-    return moment.astimezone(UTC).date().isoformat()
+    return moment.date().isoformat()
 
 
 def _editor(row: dict[str, Any]) -> str:
@@ -273,12 +281,14 @@ def resolve_revision(list_id: int, revision_id: int, parent_id: Any) -> str:  # 
 def pending_revisions(rows: object, limit: int = DEFAULT_INGEST_LIMIT) -> list[tuple[int, int, Any]]:
     """Return unseen replica revisions first, followed by eligible retries."""
     candidates: dict[int, tuple[int, Any]] = {}
+    timestamps: dict[int, str] = {}
     for row in rows if isinstance(rows, list) else []:
         if not _is_list_row(row):
             continue
         revision_id, list_id = row.get("id"), row.get("content_id")
         if isinstance(revision_id, int) and isinstance(list_id, int):
             candidates.setdefault(revision_id, (list_id, row.get("parent_id")))
+            timestamps.setdefault(revision_id, str(row.get("timestamp") or "").strip())
     if not candidates:
         return []
     with db.session_scope() as session:
@@ -288,8 +298,17 @@ def pending_revisions(rows: object, limit: int = DEFAULT_INGEST_LIMIT) -> list[t
             )
         ).all()
     known = {row.revision_id for row in stored}
-    retry_before = utcnow() - RETRY_AFTER
-    retryable = [row for row in stored if row.reason == REASON_RETRYABLE and row.fetched_at <= retry_before]
+    now = utcnow()
+    retry_before = now - RETRY_AFTER
+    newest = now.replace(tzinfo=UTC)
+    oldest = newest - RETRY_MAX_AGE
+    retryable = []
+    for row in stored:
+        if row.reason != REASON_RETRYABLE or row.fetched_at > retry_before:
+            continue
+        revision_time = _utc_moment(timestamps[row.revision_id])
+        if revision_time is not None and oldest <= revision_time <= newest:
+            retryable.append(row)
     ordered = sorted(candidates.keys() - known, reverse=True)
     ordered.extend(row.revision_id for row in sorted(retryable, key=lambda row: (row.fetched_at, -row.revision_id)))
     return [(identifier, *candidates[identifier]) for identifier in ordered[:limit]]
@@ -304,7 +323,7 @@ def ingest(
     """Resolve recent list revisions within the run's request limit.
 
     Process new revisions first, newest first. Cool down transient failures
-    before retrying them while they stay in the recent-changes replica.
+    before retrying revisions up to one week old.
     """
     pending = pending_revisions(rows, limit)
     counts = {"pending": len(pending), "named": 0, "uneventful": 0, "unreadable": 0}

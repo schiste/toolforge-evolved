@@ -338,6 +338,26 @@ def test_ingest_retries_transient_diffs_after_cooldown_without_delaying_new_revi
     assert list_revisions.pending_revisions(rows[1:]) == []
 
 
+
+@pytest.mark.parametrize(
+    "stamp", ["2026-08-12T10:00:00Z", "invalid", "2026-08-22T10:00:00Z", "0001-01-01T00:00:00+01:00"]
+)
+def test_ingest_does_not_retry_old_or_undated_revisions_from_retained_pages(monkeypatch, stamp) -> None:
+    _fresh_db()
+    now = datetime(2026, 8, 20, 10)
+    monkeypatch.setattr(list_revisions, "utcnow", lambda: now)
+    rows = [_row(2, stamp=stamp, parent=1)]
+
+    def fail(_path, *, read_cache):
+        assert read_cache is False
+        raise requests.Timeout("upstream timed out")
+
+    monkeypatch.setattr(list_revisions.toolhub, "public_api_get", fail)
+    assert list_revisions.ingest(rows)["unreadable"] == 1
+    now += list_revisions.RETRY_AFTER
+    assert list_revisions.pending_revisions(rows) == []
+
+
 def test_ingest_does_not_retry_permanently_missing_diffs(monkeypatch) -> None:
     _fresh_db()
     now = datetime(2026, 8, 20, 10)
