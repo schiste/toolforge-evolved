@@ -101,6 +101,14 @@ def _validate_plan_safety(plan: dict[str, Any]) -> int:
     return changed_file_count
 
 
+def _read_router_version(router: str, repo: Path) -> str:
+    output = subprocess.check_output([router, "--version"], cwd=repo, text=True)  # noqa: S603
+    version = re.match(r"^aethyme (\S+)", output)
+    if version is None:
+        _die(f"cannot read the Aethyme CLI version from {router}: {output.strip()!r}")
+    return version[1]
+
+
 def _refresh_context(repo: Path) -> tuple[Path, str, str]:
     """Resolve the repository, pinned CLI, and installed router."""
     repo = repo.resolve()
@@ -111,6 +119,12 @@ def _refresh_context(repo: Path) -> tuple[Path, str, str]:
         _die(f"cannot read the repository Aethyme engine pin: {error}")
     if not pinned_version:
         _die("the repository Aethyme engine pin is empty")
+    router_version = _read_router_version(router, repo)
+    if router_version != pinned_version:
+        _die(
+            f"Aethyme CLI {router_version} at {router} does not match repository pin {pinned_version}. "
+            "Set AETHYME_BIN to the pinned release or put it first on PATH."
+        )
     return repo, router, pinned_version
 
 
@@ -172,7 +186,7 @@ def check_graph(repo: Path = REPO_ROOT) -> None:
         )
     _run([router, "graph", "materialize", "--repo", str(repo)], cwd=repo)
     _verify_materialized_graph(repo, router)
-    explore_smoke(repo, allow_unknown_freshness=True)
+    explore_smoke(repo, router, allow_unknown_freshness=True)
 
 
 def _nonempty_string_list(value: Any) -> bool:
@@ -214,9 +228,8 @@ def _verify_materialized_graph(repo: Path, router: str) -> None:
         _die("Aethyme graph overview returned no repository navigation evidence")
 
 
-def explore_smoke(repo: Path = REPO_ROOT, *, allow_unknown_freshness: bool = False) -> None:
-    """Require answer-safe navigation, rejecting stale or unverified freshness."""
-    router = _resolve_binary("AETHYME_BIN", "aethyme")
+def explore_smoke(repo: Path, router: str, *, allow_unknown_freshness: bool = False) -> None:
+    """Require answer-safe navigation from the router that materialized the store."""
     with tempfile.NamedTemporaryFile(mode="w+", suffix=".json") as output:
         _run(
             [

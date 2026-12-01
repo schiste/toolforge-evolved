@@ -15,6 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools import aethyme_graph
 
 
+@pytest.fixture(autouse=True)
+def pinned_router_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(aethyme_graph, "_read_router_version", lambda *_args: "0.8.26")
+
+
 def _write_engine_pin(repo: Path, version: str = "0.8.26") -> None:
     pin = repo / ".aethyme" / "engine-version"
     pin.parent.mkdir(parents=True, exist_ok=True)
@@ -131,6 +136,18 @@ def test_apply_rejects_an_unreviewed_digest_without_execution(tmp_path: Path, mo
     with pytest.raises(RuntimeError, match="does not match the reviewed plan"):
         aethyme_graph.apply_refresh(tmp_path, "0" * 64)
     assert len(calls) == 1
+
+
+def test_check_refuses_a_mismatched_router_before_planning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_engine_pin(tmp_path)
+    monkeypatch.setattr(aethyme_graph, "_resolve_binary", lambda *_args: "aethyme")
+    monkeypatch.setattr(aethyme_graph, "_read_router_version", lambda *_args: "0.8.212")
+    monkeypatch.setattr(aethyme_graph, "_read_refresh_plan", lambda *_args: pytest.fail("graph refresh was attempted"))
+
+    with pytest.raises(RuntimeError, match=r"Aethyme CLI 0\.8\.212 .*repository pin 0\.8\.26.*AETHYME_BIN"):
+        aethyme_graph.check_graph(tmp_path)
 
 
 def test_check_refuses_stale_fragments_without_execution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -403,8 +420,6 @@ def test_rebuild_refuses_runtime_version_different_from_repository_pin(
 
 
 def test_explore_smoke_requires_fresh_navigation_evidence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(aethyme_graph, "_resolve_binary", lambda *_args: "aethyme")
-
     def write_answer(_args: list[str], *, cwd: Path, stdout: IO[str] | None = None) -> None:
         del cwd
         assert stdout is not None
@@ -420,12 +435,10 @@ def test_explore_smoke_requires_fresh_navigation_evidence(tmp_path: Path, monkey
         stdout.flush()
 
     monkeypatch.setattr(aethyme_graph, "_run", write_answer)
-    aethyme_graph.explore_smoke(tmp_path)
+    aethyme_graph.explore_smoke(tmp_path, "aethyme")
 
 
 def test_explore_smoke_rejects_a_stale_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(aethyme_graph, "_resolve_binary", lambda *_args: "aethyme")
-
     def write_answer(_args: list[str], *, cwd: Path, stdout: IO[str] | None = None) -> None:
         del cwd
         assert stdout is not None
@@ -442,15 +455,13 @@ def test_explore_smoke_rejects_a_stale_store(tmp_path: Path, monkeypatch: pytest
 
     monkeypatch.setattr(aethyme_graph, "_run", write_answer)
     with pytest.raises(RuntimeError, match="freshness is unverified"):
-        aethyme_graph.explore_smoke(tmp_path)
+        aethyme_graph.explore_smoke(tmp_path, "aethyme")
 
 
 @pytest.mark.parametrize("safe_value", ["yes", 1, {"enabled": True}])
 def test_explore_smoke_requires_boolean_navigation_safety(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, safe_value: object
 ) -> None:
-    monkeypatch.setattr(aethyme_graph, "_resolve_binary", lambda *_args: "aethyme")
-
     def write_answer(_args: list[str], *, cwd: Path, stdout: IO[str] | None = None) -> None:
         del cwd
         assert stdout is not None
@@ -467,4 +478,4 @@ def test_explore_smoke_requires_boolean_navigation_safety(
 
     monkeypatch.setattr(aethyme_graph, "_run", write_answer)
     with pytest.raises(RuntimeError, match="no answer-safe navigation evidence"):
-        aethyme_graph.explore_smoke(tmp_path)
+        aethyme_graph.explore_smoke(tmp_path, "aethyme")
