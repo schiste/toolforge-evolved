@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend import api_cache, db
@@ -255,38 +255,25 @@ def refresh_candidates(limit: int = 500) -> dict[str, int]:
     now = utcnow()
     candidates = []
     with db.session_scope() as s:
-        # Columns, not entities, and the canonical scan streams. The
-        # scheduling side reads four scalars, so loading `GraphToolEnrichment`
-        # whole also dragged in its `facets` blob for every tool; the canonical
-        # side genuinely needs `record`, which is why it is the one that gets
-        # `yield_per` -- only a batch of payloads is resident at a time, and
-        # the loop keeps just the small priority tuples. Loading both tables
-        # whole is what OOM-killed this job on every hourly tick for a day
-        # once discovery opened up to every Wikimedia project.
-        existing = {
-            row.tool_name: row
-            for row in s.execute(
-                select(
-                    GraphToolEnrichment.tool_name,
-                    GraphToolEnrichment.next_attempt_at,
-                    GraphToolEnrichment.enrichment_version,
-                    GraphToolEnrichment.status,
-                )
+        # Select only due records before decoding their canonical JSON, and
+        # stream the result for a cold rebuild with many due tools.
+        statement = (
+            select(CanonicalToolCache.tool_name, CanonicalToolCache.record)
+            .outerjoin(GraphToolEnrichment, GraphToolEnrichment.tool_name == CanonicalToolCache.tool_name)
+            .where(
+                or_(
+                    GraphToolEnrichment.next_attempt_at.is_(None),
+                    GraphToolEnrichment.next_attempt_at <= now,
+                ),
+                or_(
+                    GraphToolEnrichment.tool_name.is_(None),
+                    GraphToolEnrichment.enrichment_version != ENRICHMENT_VERSION,
+                    GraphToolEnrichment.status == STATUS_ERROR,
+                ),
             )
-        }
-        canonical = s.execute(
-            select(CanonicalToolCache.tool_name, CanonicalToolCache.record).execution_options(
-                yield_per=STREAM_BATCH_SIZE
-            )
+            .execution_options(yield_per=STREAM_BATCH_SIZE)
         )
-        for row in canonical:
-            enrichment = existing.get(row.tool_name)
-            if enrichment is not None and enrichment.next_attempt_at is not None and enrichment.next_attempt_at > now:
-                continue
-            stale = enrichment is None or enrichment.enrichment_version != ENRICHMENT_VERSION
-            failed = enrichment is not None and enrichment.status == STATUS_ERROR
-            if not stale and not failed:
-                continue
+        for row in s.execute(statement):
             record = row.record if isinstance(row.record, dict) else {}
             graph_eligible = bool(_values(record.get("keywords")) or _values(record.get("tasks")))
             missing = sum(not _values(record.get(field)) for field in FACET_FIELDS)
