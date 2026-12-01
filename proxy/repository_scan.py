@@ -1494,7 +1494,7 @@ def _heartbeat_summary(results: dict[str, int], scanner: _Scanner, baseline: dic
     return {**_continuous_summary(results, scanner), "window": window}
 
 
-def _record_window(window_started: datetime) -> None:
+def _record_window(window_started: datetime, summary: dict[str, Any]) -> None:
     """Publish one heartbeat window to /workers.
 
     A process that never exits has no run boundary for tools/job_guard.sh to
@@ -1503,7 +1503,7 @@ def _record_window(window_started: datetime) -> None:
     database that cannot accept the heartbeat is already visible as silence.
     """
     try:
-        job_runs.record("repository-analysis", window_started, utcnow(), 0)
+        job_runs.record("repository-analysis", window_started, utcnow(), 0, summary=summary)
     except SQLAlchemyError as exc:
         sys.stderr.write(f"repository-scan: could not publish the heartbeat: {exc}\n")
 
@@ -1544,30 +1544,29 @@ def run_continuous(
     window_started = utcnow()
     while not stop():
         stream = min(scanner.streams(), key=lambda lane: (lane.due_at, lane.rank))
-        if not _sleep_until(stream.due_at, stop):
+        if not _sleep_until(min(stream.due_at, next_heartbeat), stop):
             break
         now = time.monotonic()
-        item = scanner.take(stream, now=now)
-        if item is None:
-            # This lane is drained. Nothing can enter it before the next
-            # catalog pass, so wait for that rather than spinning on an
-            # empty queue at one wakeup per interval.
-            stream.due_at = max(scanner.refill_at, now + stream.interval)
-            continue
-        stream.due_at = now + stream.interval
-        stream.scanned += 1
-        _scan_one(item[0], item[1], results, force=force)
+        if now >= stream.due_at:
+            item = scanner.take(stream, now=now)
+            stream.due_at = now + stream.interval
+            if item is None:
+                # This lane is drained until the next catalog pass.
+                stream.due_at = max(scanner.refill_at, stream.due_at)
+            else:
+                stream.scanned += 1
+                _scan_one(item[0], item[1], results, force=force)
         if time.monotonic() >= next_heartbeat:
             summary = _heartbeat_summary(results, scanner, baseline)
             sys.stdout.write("repository-analysis: " + json.dumps(summary, sort_keys=True) + "\n")
             sys.stdout.flush()
-            _record_window(window_started)
+            _record_window(window_started, summary)
             baseline = dict(results)
             window_started = utcnow()
             next_heartbeat = time.monotonic() + pace.heartbeat
     # run_job() prints the returned summary, so the shutdown window only needs
     # publishing, not reprinting.
-    _record_window(window_started)
+    _record_window(window_started, _heartbeat_summary(results, scanner, baseline))
     return _continuous_summary(results, scanner)
 
 
