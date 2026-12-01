@@ -66,6 +66,8 @@ def v1_catalog_index() -> Response:
 def v1_catalog_schema() -> Response:
     """Serve the Evolved read contract independently of upstream availability."""
     return _local_json(catalog_schema.OPENAPI)
+
+
 @v1_catalog_bp.route("/v1/catalog/<path:path>")
 def v1_catalog_read(path: str) -> Response:  # noqa: PLR0911 - explicit compatibility route dispatch
     """Serve Toolhub-compatible reads without network I/O on the request path."""
