@@ -238,6 +238,12 @@ def tool_payload(name: str) -> dict[str, Any] | None:
         return _with_related_artifacts(row.record, _related_artifacts(session, [row.tool_name])[row.tool_name])
 
 
+def related_artifacts_for_tool(name: str) -> list[dict[str, Any]]:
+    """Return the reviewed snapshot relationships for an exact tool name."""
+    with db.session_scope() as session:
+        return _related_artifacts(session, [name])[name]
+
+
 def _artifact_fields(artifact: dict[str, Any]) -> dict[str, str]:
     evolved = artifact["evolved"]
     frontmatter = evolved["skill"]["frontmatter"]
