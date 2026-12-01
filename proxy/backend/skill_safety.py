@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# cspell:words dotenv appimage pypirc IEND unreviewed
 """Screen the exact bytes of an untrusted skill without running its content."""
 
 from __future__ import annotations
