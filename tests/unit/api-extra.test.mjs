@@ -509,6 +509,20 @@ test("apiGet serves persisted public GET cache after hard refresh and refreshes 
 	}
 });
 
+test("apiGet does not persist responses carrying review-bound snapshot references", async () => {
+	let calls = 0;
+	globalThis.fetch = async () =>
+		new Response(JSON.stringify({ revision: ++calls }), {
+			headers: { "Cache-Control": "no-store" }
+		});
+	const path = "/tools/linked/";
+	const first = await api.apiGet(path);
+	assert.equal(first.revision, 1);
+	assert.equal(api.apiCached(path), false);
+	const second = await api.apiGet(path);
+	assert.equal(second.revision, 2);
+});
+
 test("apiGet treats server-stale cache as visible data and follows up for fresh data", async () => {
 	vi.useFakeTimers();
 	const events = [];

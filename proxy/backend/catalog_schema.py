@@ -51,6 +51,8 @@ SEARCH_FILTERS = (
 PAGE = {"$ref": "#/components/schemas/Page"}
 REPLICA = {"$ref": "#/components/schemas/Replica"}
 FACETS = {"type": "object", "properties": {"facets": JSON_OBJECT, "canonical": {"type": "boolean"}}}
+ARTIFACT = {"$ref": "#/components/schemas/Artifact"}
+TOOL = {"$ref": "#/components/schemas/Tool"}
 
 PATHS = {
     f"{BASE_PATH}/": _read("catalogIndex", "List public catalog endpoints.", JSON_OBJECT),
@@ -59,7 +61,7 @@ PATHS = {
     f"{BASE_PATH}/search/tools/": _read(
         "searchTools",
         "Search the local tool catalog.",
-        {"allOf": [PAGE, FACETS]},
+        {"allOf": [PAGE, FACETS, {"properties": {"results": {"type": "array", "items": TOOL}}}]},
         (
             *SEARCH_FILTERS,
             *PAGING,
@@ -77,8 +79,29 @@ PATHS = {
     f"{BASE_PATH}/tools/{{name}}/": _read(
         "getTool",
         "Read a canonical tool record.",
-        JSON_OBJECT,
+        TOOL,
         (_path("name", "Exact tool name."),),
+        named=True,
+    ),
+    catalog_read.ARTIFACTS_PATH: _read(
+        "searchArtifacts",
+        "Browse approved public artifact snapshots, including skills without a linked Toolhub record.",
+        {"$ref": "#/components/schemas/ArtifactPage"},
+        (
+            *PAGING,
+            _query("q", "string", "Match all query words in the artifact name, description, or frontmatter."),
+            _query("artifact_type", "string", "Filter by Evolved artifact type.", enum=["skill"]),
+            _query("tool", "string", "Filter by the exact linked canonical Toolhub tool name."),
+            _query("source", "string", "Filter by source ID."),
+            _query("license", "string", "Filter by authored license."),
+            _query("compatibility", "string", "Filter by authored compatibility."),
+        ),
+    ),
+    f"{catalog_read.ARTIFACTS_PATH}{{artifact_id}}/": _read(
+        "getArtifact",
+        "Read an approved public artifact snapshot.",
+        ARTIFACT,
+        (_path("artifact_id", "Exact stable Evolved artifact ID."),),
         named=True,
     ),
     f"{BASE_PATH}/lists/": _read(
@@ -109,6 +132,59 @@ OPENAPI = {
     "paths": PATHS,
     "components": {
         "schemas": {
+            "Tool": {
+                "type": "object",
+                "properties": {
+                    "related_artifacts": {
+                        "type": "array",
+                        "items": ARTIFACT,
+                        "description": "Approved public snapshots with an explicit relationship to this tool.",
+                    },
+                },
+            },
+            "Artifact": {
+                "type": "object",
+                "required": ["name", "description", "tool_names", "evolved"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "tool_names": {"type": "array", "items": {"type": "string"}},
+                    "evolved": {
+                        "type": "object",
+                        "properties": {
+                            "artifact_type": {"type": "string", "enum": ["skill"]},
+                            "artifact_id": {"type": "string"},
+                            "source": JSON_OBJECT,
+                            "revision": {"type": "string"},
+                            "content_sha256": {"type": "string"},
+                            "visibility": {"type": "string", "enum": ["public"]},
+                            "review_status": {"type": "string", "enum": ["approved"]},
+                            "analysis": JSON_OBJECT,
+                            "skill": JSON_OBJECT,
+                            "mcp": {
+                                "type": "object",
+                                "properties": {
+                                    "ready": {"type": "boolean"},
+                                    "resource_uri": {
+                                        "type": "string",
+                                        "description": "Exact versioned URI for MCP skills/get and resources/read.",
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+            "ArtifactPage": {
+                "type": "object",
+                "required": ["count", "next", "previous", "results"],
+                "properties": {
+                    "count": {"type": "integer"},
+                    "next": {"type": "string", "nullable": True},
+                    "previous": {"type": "string", "nullable": True},
+                    "results": {"type": "array", "items": ARTIFACT},
+                },
+            },
             "Page": {
                 "type": "object",
                 "required": ["count", "next", "previous", "results", "replica"],
