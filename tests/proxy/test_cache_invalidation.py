@@ -215,3 +215,31 @@ def test_advisory_lock_reports_unacquired_on_mariadb_without_masking_release(mon
         assert acquired is False
 
     assert connection.closed is True
+
+
+def test_failed_eviction_keeps_recent_marker_until_successful_retry(monkeypatch):
+    from sqlalchemy import event
+
+    clock = {"t": datetime(2026, 1, 1, 12, 0, 0)}
+    monkeypatch.setattr(api_cache, "utcnow", lambda: clock["t"])
+    old = {"id": 1, "content_type": "tool", "content_id": "sample"}
+    new = {"id": 2, "content_type": "tool", "content_id": "sample"}
+    assert api_cache.maybe_poll_recent_changes(lambda: [old]) == 0
+    url = "https://toolhub.wikimedia.org/api/tools/sample/"
+    _put(url)
+    clock["t"] += timedelta(seconds=api_cache.RECENT_POLL_SECONDS + 1)
+    engine = db.engine()
+
+    def fail_delete(_conn, _cursor, statement, _params, _ctx, _many):
+        if statement.startswith("DELETE FROM api_cache"):
+            raise SQLAlchemyError("temporary database failure")
+
+    event.listen(engine, "before_cursor_execute", fail_delete)
+    try:
+        assert api_cache.maybe_poll_recent_changes(lambda: [new, old]) == 0
+        assert api_cache.get(url) is not None
+    finally:
+        event.remove(engine, "before_cursor_execute", fail_delete)
+    clock["t"] += timedelta(seconds=api_cache.RECENT_POLL_SECONDS + 1)
+    assert api_cache.maybe_poll_recent_changes(lambda: [new, old]) == 1
+    assert api_cache.get(url) is None

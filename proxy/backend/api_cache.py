@@ -501,8 +501,8 @@ def invalidate_url(url: str) -> int:
     return _delete_where(ApiCache.url_hash == _key(url))
 
 
-def invalidate_recent_rows(rows: Iterable[dict[str, Any]]) -> int:
-    """Invalidate cached official reads affected by Toolhub recent rows."""
+def _recent_clause(rows: Iterable[dict[str, Any]]) -> ColumnElement[bool] | None:
+    """Identify cached official reads affected by Toolhub recent rows."""
     tool_names: set[str] = set()
     list_ids: set[str] = set()
     for row in rows:
@@ -513,9 +513,12 @@ def invalidate_recent_rows(rows: Iterable[dict[str, Any]]) -> int:
         elif content_type == "list" and content_id is not None:
             list_ids.add(content_id)
     clauses = [clause for clause in (_tool_clause(tool_names), _list_clause(list_ids)) if clause is not None]
-    if not clauses:
-        return 0
-    return _delete_where(or_(*clauses) if len(clauses) > 1 else clauses[0])
+    return or_(*clauses) if clauses else None
+
+
+def invalidate_recent_rows(rows: Iterable[dict[str, Any]]) -> int:
+    """Invalidate cached official reads affected by Toolhub recent rows."""
+    return _delete_where(_recent_clause(rows))
 
 
 def maybe_poll_recent_changes(fetch_recent: Callable[[], list[dict[str, Any]]]) -> int:
@@ -540,12 +543,13 @@ def maybe_poll_recent_changes(fetch_recent: Callable[[], list[dict[str, Any]]]) 
     if latest_marker is None:
         return 0
     new_rows = _new_recent_rows(rows, last_marker)
-    removed = invalidate_recent_rows(new_rows)
+    clause = _recent_clause(new_rows)
     try:
         with db.session_scope() as s:
+            removed = int(s.execute(delete(ApiCache).where(clause)).rowcount or 0) if clause is not None else 0
             _set_metadata(s, _RECENT_LATEST_MARKER_KEY, latest_marker, utcnow())
     except SQLAlchemyError:
-        return removed
+        return 0
     return removed
 
 

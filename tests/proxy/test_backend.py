@@ -1164,7 +1164,7 @@ def test_mark_failure_ignores_a_tool_with_no_cached_row(client):
         assert s.get(ToolOwnerCache, "never-cached") is None
 
 
-def test_api_cache_recent_poll_keeps_removed_count_when_marker_write_fails(app, monkeypatch):
+def test_api_cache_recent_poll_retries_the_same_rows_when_marker_write_fails(app, monkeypatch):
     clock = {"t": utcnow()}
     monkeypatch.setattr(api_cache, "utcnow", lambda: clock["t"])
     api_cache.put_success(
@@ -1185,6 +1185,10 @@ def test_api_cache_recent_poll_keeps_removed_count_when_marker_write_fails(app, 
     clock["t"] += timedelta(seconds=api_cache.RECENT_POLL_SECONDS + 1)
     with db.session_scope() as s:
         original_set_metadata(s, "recent_latest_marker", '{"id":"1","timestamp":"old"}', clock["t"])
+    assert api_cache.maybe_poll_recent_changes(lambda: rows) == 0
+    assert api_cache.get("https://toolhub.wikimedia.org/api/search/tools/?q=my-tool") is not None
+    clock["t"] += timedelta(seconds=api_cache.RECENT_POLL_SECONDS + 1)
+    monkeypatch.setattr(api_cache, "_set_metadata", original_set_metadata)
     assert api_cache.maybe_poll_recent_changes(lambda: rows) == 1
 
 
