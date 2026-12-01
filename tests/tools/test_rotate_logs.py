@@ -122,3 +122,28 @@ def test_jobs_manifest_runs_rotate_logs_under_job_guard():
     assert "- name: rotate-logs" in manifest
     assert "job_guard.sh --job-name rotate-logs" in manifest
     assert "tools/rotate-logs.sh" in manifest
+
+
+def test_compression_failure_preserves_live_log_and_rotations(tmp_path):
+    active = tmp_path / "job.err"
+    active.write_text("diagnostic record")
+    first = tmp_path / "job.err.1.gz"
+    first.write_bytes(gzip.compress(b"previous record"))
+    gzip_command = tmp_path / "gzip"
+    gzip_command.write_text("#!/bin/sh\necho partial\nexit 1\n")
+    gzip_command.chmod(0o700)
+    result = subprocess.run(
+        ["sh", str(ROTATE)],
+        env={
+            **os.environ,
+            "PATH": str(tmp_path) + ":/usr/bin:/bin",
+            "TOOLHUB_LOG_DIR": str(tmp_path),
+            "TOOLHUB_LOG_MAX_BYTES": "1",
+        },
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert active.read_text() == "diagnostic record"
+    assert gzip.decompress(first.read_bytes()) == b"previous record"
+    assert not list(tmp_path.glob("*.rotate.*"))

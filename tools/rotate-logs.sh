@@ -11,6 +11,7 @@
 #
 # Inspection: docs/RUNBOOK.md § Logs.
 set -eu
+umask 077
 
 DIR="${TOOLHUB_LOG_DIR:-$HOME}"
 MAX_BYTES="${TOOLHUB_LOG_MAX_BYTES:-8388608}" # 8 MiB
@@ -45,15 +46,21 @@ keep_for() {
 	esac
 }
 
-# Rotate one file if it has grown past the threshold; 1 means "left alone".
+# Prepare the new archive before evicting any retained logs. A failed
+# compression must leave the live inode and previous generations intact.
+archive=
+trap '[ -z "$archive" ] || rm -f -- "$archive"' EXIT
+trap 'exit 1' HUP INT TERM
+
 rotate_one() {
 	log="$1"
 	name="$(basename "$log")"
 	keep="$(keep_for "$name")"
 	size="$(wc -c <"$log" | tr -d ' ')"
-	[ "$size" -ge "$MAX_BYTES" ] || return 1
+	[ "$size" -ge "$MAX_BYTES" ] || return 0
 
-	rm -f -- "$log.$keep.gz"
+	archive="$(mktemp "$log.rotate.XXXXXX")"
+	gzip -c -- "$log" >"$archive"
 	i=$((keep - 1))
 	while [ "$i" -ge 1 ]; do
 		if [ -f "$log.$i.gz" ]; then
@@ -61,14 +68,11 @@ rotate_one() {
 		fi
 		i=$((i - 1))
 	done
-
-	# Truncate immediately after the copy so the lost-write window stays as
-	# small as possible; compressing the archive afterwards costs nothing live.
-	cp -- "$log" "$log.1"
+	mv -- "$archive" "$log.1.gz"
+	archive=
 	: >"$log"
-	gzip -f -- "$log.1"
+	rotated=$((rotated + 1))
 	echo "rotate-logs: rotated $name ($size bytes), keeping $keep generations"
-	return 0
 }
 
 checked=0
@@ -76,9 +80,7 @@ rotated=0
 for log in "$DIR"/uwsgi.log "$DIR"/*.out "$DIR"/*.err "$DIR"/deployment-logs/*.out "$DIR"/deployment-logs/*.err; do
 	[ -f "$log" ] || continue # unmatched globs arrive literally
 	checked=$((checked + 1))
-	if rotate_one "$log"; then
-		rotated=$((rotated + 1))
-	fi
+	rotate_one "$log"
 done
 
 pruned=0
