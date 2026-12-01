@@ -1273,7 +1273,7 @@ metrics and external checks were installed.
 | -------------------------------- | --------------------------- | -------------------------------------------------------------------------------------- |
 | `/livez` successful probes       | >= 99.9%                    | Check `webservice status` and `~/uwsgi.log`; restart a wedged worker                   |
 | `/readyz` successful probes      | >= 99.5%                    | Check ToolsDB reachability, pool exhaustion, and `TOOLHUB_DB_URL`                      |
-| HTTP request p95                 | < 500 ms                    | Split by normalized route in request logs; inspect DB/query and static transfer time   |
+| HTTP request p95                 | < 500 ms                    | Check slow routes in the monitor artifact; inspect query and transfer time             |
 | HTTP 5xx share                   | < 1%                        | Correlate route/status metrics with `X-Request-ID` in `~/uwsgi.log`                    |
 | Published catalog generation age | < 2 hours outside incidents | Check `/v1/catalog/health/` and projection/synchronization job state; retain last good |
 
@@ -1294,6 +1294,15 @@ another worker's. Because those counters are per-worker
 and reset on restart, use a durable multi-worker Prometheus service for exact
 30-day SLO and burn-rate accounting; the endpoint and thresholds are compatible
 with that upgrade.
+
+For `http-p95`, open `production-health.json` and check `windowSlowRequestsByRoute`.
+It ranks normalized method and route pairs by requests slower than 500 ms. Check
+`windowSlowRequestsByRouteSource` before correlating the counts with worker jobs.
+`interval` matches the sampled worker's window, `restart` covers its uptime since
+restart, `lifetime` is a fallback without a comparable baseline, and `unavailable`
+means the exporter supplied no route latency series. To pin down the cause, match
+that window and route to request durations in `~/uwsgi.log` and the public
+worker run history. The counters omit query strings and request bodies.
 
 ## Incidents
 
