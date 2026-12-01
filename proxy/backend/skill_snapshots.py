@@ -144,7 +144,11 @@ def build_bundle(repository: str, root: str, revision: str, files: Mapping[str, 
     for path, body in sorted(files.items()):
         uri = prefix + quote(path, safe="/")
         file_digest = "sha256:" + hashlib.sha256(body).hexdigest()
-        mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        mime = (
+            "text/markdown"
+            if path.lower().endswith(".md")
+            else mimetypes.guess_type(path)[0] or "application/octet-stream"
+        )
         resources.append(
             SkillSnapshotFile(
                 snapshot_id=snapshot_id,
@@ -204,8 +208,19 @@ def store(
     if publication is None:
         publication = SkillPublication(artifact_id=candidate.artifact_id)
         session.add(publication)
-    elif publication.withdrawn:
-        _fail("skill is withdrawn")
+    else:
+        withdrawn = (
+            select(SkillReviewEvent.id)
+            .join(SkillSnapshot)
+            .where(
+                SkillSnapshot.artifact_id == candidate.artifact_id,
+                SkillSnapshot.digest == candidate.digest,
+                SkillReviewEvent.action == "withdrawn",
+            )
+            .limit(1)
+        )
+        if session.scalar(withdrawn) is not None:
+            _fail("skill digest is withdrawn")
     previous_links = (
         set(
             session.scalars(
@@ -225,6 +240,7 @@ def store(
     session.add(SkillReviewEvent(snapshot_id=candidate.id, action="approved", reviewer=reviewer))
     publication.snapshot_id = candidate.id
     publication.policy = skill_safety.POLICY_VERSION
+    publication.withdrawn = False
     publication.reviewer = reviewer
     publication.reviewed_at = utcnow()
     session.flush()

@@ -69,6 +69,11 @@ def test_atomic_review_history_and_revocation(database):
     with pytest.raises(skill_snapshots.BundleError, match="withdrawn"):
         apply(bundle("b" * 40, **{"references/list.md": b"new"}), current_digest)
 
+    clean = bundle("c" * 40, **{"references/list.md": b"reviewed fix"})
+    assert apply(clean, clean.snapshot.digest) == "approved"
+    with pytest.raises(skill_snapshots.BundleError, match="withdrawn"):
+        apply(bundle("d" * 40, **{"references/list.md": b"new"}), current_digest)
+
 
 def test_refused_candidates_never_replace_approval_or_persist_secret_bytes(database):
     first = bundle()
@@ -144,7 +149,7 @@ def test_operator_git_source_and_cli(tmp_path, monkeypatch, capsys):
     git("add", ROOT)
     git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "seed skill")
     revision = git("rev-parse", "HEAD")
-    (folder / "SKILL.md").write_text("dirty unreviewed content")
+    (folder / "SKILL.md").write_text("dirty pending content")
     args = ["--source", SOURCE, "--root", ROOT, "--repo-dir", str(tmp_path), "--revision", revision]
     monkeypatch.delenv("TOOLHUB_DB_URL", raising=False)
     assert publish_skill.main([*args, "--check-only"]) == 0
@@ -173,6 +178,6 @@ def test_operator_git_source_and_cli(tmp_path, monkeypatch, capsys):
             publish_skill.read_git_bundle(tmp_path, root, ref, origin)
     (folder / "unsafe").symlink_to(tmp_path / "elsewhere")
     git("add", ROOT)
-    git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "add nonregular file")
+    git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "add symbolic link")
     with pytest.raises(skill_snapshots.BundleError, match="non-regular"):
         publish_skill.read_git_bundle(tmp_path, ROOT, git("rev-parse", "HEAD"), SOURCE)
