@@ -1400,7 +1400,11 @@ test("viewToolDiff renders each patch operation as a readable field change", asy
 		operations: [
 			{ op: "replace", path: "/title", value: "Authors of a page" },
 			{ op: "remove", path: "/keywords/1" },
-			{ op: "add", path: "/author/0/name", value: "Maciej Jaros" }
+			{ op: "add", path: "/author/0/name", value: "Maciej Jaros" },
+			{ op: "move", from: "/keywords/1", path: "/keywords/0" },
+			{ op: "copy", from: "/url", path: "/source" },
+			{ op: "test", path: "", value: { title: "<example>" } },
+			{ op: "custom", path: "/description" }
 		]
 	});
 
@@ -1414,6 +1418,19 @@ test("viewToolDiff renders each patch operation as a readable field change", asy
 	assert.ok(r.html.includes("keywords › item 2"), r.html);
 	assert.ok(r.html.includes("author › item 1 › name"), r.html);
 	assert.ok(r.html.includes("Nux") && r.html.includes("Toolhub"), "both revision bylines");
+	const template = document.createElement("template");
+	template.innerHTML = r.html;
+	const rows = [...template.content.querySelectorAll(".tool-diff tbody tr")];
+	assert.deepEqual(
+		rows.slice(3).map((row) => Array.from(row.querySelectorAll("td"), (cell) => cell.textContent.trim())),
+		[
+			["Moved", "keywords › item 1", ""],
+			["Copied", "source", ""],
+			["Checked", "whole record", '{\n "title": "<example>"\n}'],
+			["custom", "description", ""]
+		]
+	);
+	assert.equal(rows[5].querySelector(".tool-diff__value").children.length, 0);
 });
 
 test("viewToolDiff asks the replica for the diff of exactly the two revisions routed to it", async () => {

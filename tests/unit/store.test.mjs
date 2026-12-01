@@ -111,6 +111,85 @@ test("recent owner cache stores and deletes owner-by-tool entries", () => {
 	assert.equal(store.recentOwnerCacheGet("my-tool"), undefined);
 });
 
+test("recent owner cache keeps valid owners through the fifteen-minute boundary", () => {
+	const now = 2_000_000;
+	const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+	const key = "toolhub-recent-owner-by-tool:v1";
+	try {
+		localStorage.setItem(
+			key,
+			JSON.stringify({
+				recent: { owner: "Ada", ts: now - 60_000 },
+				boundary: { owner: "Grace", ts: now - 15 * 60_000 },
+				expired: { owner: "Old", ts: now - 15 * 60_000 - 1 },
+				noOwner: { ts: now },
+				wrongOwner: { owner: 42, ts: now },
+				wrongTimestamp: { owner: "Stale", ts: String(now) },
+				missing: null
+			})
+		);
+		assert.equal(store.recentOwnerCacheGet("recent"), "Ada");
+		assert.equal(store.recentOwnerCacheGet("boundary"), "Grace");
+		for (const name of ["expired", "noOwner", "wrongOwner", "wrongTimestamp", "missing", "toString"]) {
+			assert.equal(store.recentOwnerCacheGet(name), undefined, name);
+		}
+	} finally {
+		clock.mockRestore();
+	}
+});
+
+test("personal tools cache preserves only the latest three accounts and their first 200 tools", () => {
+	const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
+	const key = "toolhub-personal-tools:v2";
+	const tools = Array.from({ length: 201 }, (_, index) => ({ name: `tool-${index}` }));
+	try {
+		store.personalToolsCacheSet("Ada", tools);
+		assert.deepEqual(store.personalToolsCacheGet("Ada"), { tools: tools.slice(0, 200), updatedAt: 10_000 });
+		for (const [name, time] of [
+			["Grace", 20_000],
+			["Jane", 30_000],
+			["Susan", 40_000]
+		]) {
+			clock.mockReturnValue(time);
+			store.personalToolsCacheSet(name, [{ name }]);
+		}
+		assert.deepEqual(Object.keys(JSON.parse(localStorage.getItem(key))), ["Susan", "Jane", "Grace"]);
+		assert.equal(store.personalToolsCacheGet("Ada"), null);
+		assert.deepEqual(store.personalToolsCacheGet("Jane"), { tools: [{ name: "Jane" }], updatedAt: 30_000 });
+	} finally {
+		clock.mockRestore();
+	}
+});
+
+test("personal tools cache reads a valid account for one day and ignores malformed browser data", () => {
+	const now = 100_000_000;
+	const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+	const key = "toolhub-personal-tools:v2";
+	const day = 24 * 60 * 60 * 1000;
+	try {
+		localStorage.setItem(key, "not json");
+		assert.equal(store.personalToolsCacheGet("Ada"), null);
+		localStorage.setItem(
+			key,
+			JSON.stringify({
+				Ada: { tools: [], updatedAt: now - day },
+				Expired: { tools: [], updatedAt: now - day - 1 },
+				WrongTools: { tools: {}, updatedAt: now },
+				WrongTimestamp: { tools: [], updatedAt: String(now) }
+			})
+		);
+		assert.deepEqual(store.personalToolsCacheGet("Ada"), { tools: [], updatedAt: now - day });
+		for (const user of ["Expired", "WrongTools", "WrongTimestamp", "Missing"]) {
+			assert.equal(store.personalToolsCacheGet(user), null, user);
+		}
+		localStorage.setItem(key, "null");
+		store.personalToolsCacheSet("Ada", []);
+		assert.deepEqual(store.personalToolsCacheGet("Ada"), { tools: [], updatedAt: now });
+	} finally {
+		clock.mockRestore();
+	}
+});
+
 test("demoStore.set/remove report failure when storage throws (quota / private mode)", () => {
 	localStorage.setItem = () => {
 		throw new Error("quota exceeded");
