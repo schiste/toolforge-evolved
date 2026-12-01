@@ -7,6 +7,7 @@
 {"module":"proxy.publish_skill","symbol":"Path","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2dlcymbwxwn6axvvjk7smirspq","file":"proxy/publish_skill.py"}
 {"module":"proxy.publish_skill","symbol":"PurePosixPath","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5jrgnjtqszvcdemw47eeow3yay","file":"proxy/publish_skill.py"}
 {"module":"proxy.publish_skill","symbol":"PurePosixPath","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:di7w7xmjofi3yhdzgnt5zpjgji","file":"proxy/publish_skill.py"}
+{"module":"proxy.publish_skill","symbol":"_LOCAL_GIT_ENV","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:5q5lsptfsx7yawkxe5atczugme","file":"proxy/publish_skill.py"}
 {"module":"proxy.publish_skill","symbol":"_git","kind":"function","node_id":"function:schiste/toolhub-evolved:xrltqpyi22uye4ccjffwf5ywka","file":"proxy/publish_skill.py"}
 {"module":"proxy.publish_skill","symbol":"_git","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2pdaek6jl7vetzmrvbihcedqaq","file":"proxy/publish_skill.py"}
 {"module":"proxy.publish_skill","symbol":"_git_command","kind":"function","node_id":"function:schiste/toolhub-evolved:iqxxbqyd6xp3p2vtzdym2mnxvi","file":"proxy/publish_skill.py"}
