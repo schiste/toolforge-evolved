@@ -44,7 +44,7 @@ vi.mock("../../public_html/lib/core/i18n.js", async (orig) => {
 });
 
 const { applyExp, setServerUser } = await import("../../public_html/lib/core/session.js");
-const { toggleFav } = await import("../../public_html/lib/core/store.js");
+const { personalToolsCacheSet, toggleFav } = await import("../../public_html/lib/core/store.js");
 const { setUserContext } = await import("../../public_html/lib/core/signals.js");
 const home = await import("../../public_html/views/home.js");
 const tick = () => new Promise((res) => setTimeout(res, 0));
@@ -778,6 +778,21 @@ test("signed-in home puts favorites before owned tools", async () => {
 	assert.equal(document.body.innerHTML.includes("<h2>Featured tools</h2>"), false);
 	assert.equal(document.body.innerHTML.includes("<h2>Most listed</h2>"), false);
 	assert.equal(h.backendGetJson.mock.calls.filter(([path]) => path === "/v1/me/tools/").length, 1);
+});
+
+test("signed-in home shows only the current account's fresh cached tools", async () => {
+	setServerUser("Cached Ada");
+	h.apiGet.mockResolvedValue({});
+	personalToolsCacheSet("Another account", [rawTool("private-other", { title: "Someone else's tool" })]);
+	personalToolsCacheSet("Cached Ada", [rawTool("cached-owned", { title: "Cached listing" })]);
+	const page = await home.viewHome();
+	assert.ok(page.html.includes("skeleton-grid--tool"));
+	document.body.innerHTML = page.html;
+	page.mount();
+	await vi.waitFor(() => assert.ok(document.querySelector('[data-tool="cached-owned"]')));
+	assert.match(document.body.textContent, /Cached listing/);
+	assert.doesNotMatch(document.body.textContent, /Someone else's tool/);
+	assert.ok(!h.backendGetJson.mock.calls.some(([path]) => path === "/v1/me/tools/"));
 });
 
 test("home unfiltered: featured tools link opens the aggregate page", async () => {
