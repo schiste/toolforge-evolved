@@ -41,21 +41,27 @@ class DigestAuditError(RuntimeError):
     """Raised when a durable digest backlog requires operator attention."""
 
 
-def _liftwing_problems(*, has_activity: bool, recent_fallbacks: int) -> list[str]:
+def _liftwing_problems(*, has_activity: bool, recent_fallbacks: int) -> list[tuple[str, int, str]]:
     """Return actionable production configuration and degradation problems."""
     endpoint = os.environ.get("LIFTWING_API_URL", "").strip()
     if has_activity and not endpoint:
-        return ["LIFTWING_API_URL is not configured for Qwen editorial generation"]
+        return [("editorial_endpoint_missing", 1, "LIFTWING_API_URL is not configured for Qwen editorial generation")]
     if not endpoint:
         return []
     if not os.environ.get("LIFTWING_MODEL", "").strip():
-        return ["LIFTWING_MODEL is not configured with a public LiftWing Qwen model ID"]
+        return [("editorial_model_missing", 1, "LIFTWING_MODEL is not configured with a public LiftWing Qwen model ID")]
     try:
         clean_liftwing_endpoint(endpoint, model=os.environ["LIFTWING_MODEL"].strip())
-    except ValueError as exc:
-        return [str(exc)]
+    except ValueError:
+        return [("editorial_endpoint_invalid", 1, "LiftWing endpoint or model is invalid")]
     if recent_fallbacks:
-        return ["one or more recent editions fell back instead of using Lift Wing Qwen"]
+        return [
+            (
+                "editorial_fallback",
+                recent_fallbacks,
+                "one or more recent editions fell back instead of using Lift Wing Qwen",
+            )
+        ]
     return []
 
 
@@ -104,24 +110,37 @@ def audit() -> dict[str, object]:
     late_due = overdue_periods(grace=MAX_DUE_PERIOD_AGE, now=now)
     problems = []
     if edition_counts.get(PUBLICATION_FAILED_STATUS, 0):
-        problems.append("one or more Meta publications failed")
+        problems.append(
+            ("publication_failed", edition_counts[PUBLICATION_FAILED_STATUS], "one or more Meta publications failed")
+        )
     if old_validated:
-        problems.append("validated editions have remained unpublished for over two hours")
+        problems.append(
+            ("publication_stalled", old_validated, "validated editions have remained unpublished for over two hours")
+        )
     if old_outbox:
-        problems.append("delivery outbox rows have remained pending for over 48 hours")
+        problems.append(
+            ("delivery_stalled", old_outbox, "delivery outbox rows have remained pending for over 48 hours")
+        )
     if delivery_counts.get("failed", 0):
-        problems.append("one or more deliveries exhausted transient retries")
+        problems.append(
+            ("delivery_failed", delivery_counts["failed"], "one or more deliveries exhausted transient retries")
+        )
     if archive_state is not None and archive_state.last_error:
-        problems.append(f"Meta archive refresh failed: {archive_state.last_error}")
+        problems.append(("archive_refresh_failed", 1, "Meta archive refresh failed"))
     if late_due:
         labels = ", ".join(f"{period.cadence}:{period.key}" for period in late_due[:10])
-        problems.append(f"closed digest periods remain ungenerated: {labels}")
+        problems.append(("periods_overdue", len(late_due), f"closed digest periods remain ungenerated: {labels}"))
     problems.extend(
         _liftwing_problems(has_activity=bool(edition_counts or late_due), recent_fallbacks=recent_fallbacks)
     )
+    if problems:
+        job_runner.publish_summary(
+            "digest-audit", {"healthy": False, "problemCounts": {code: count for code, count, _ in problems}}
+        )
+        raise DigestAuditError("; ".join(message for _, _, message in problems))
     status: dict[str, object] = {
-        "healthy": not problems,
-        "problems": problems,
+        "healthy": True,
+        "problems": [],
         "editions": edition_counts,
         "deliveries": delivery_counts,
         "activeSubscriptions": subscriptions,
@@ -133,8 +152,6 @@ def audit() -> dict[str, object]:
         # it; the count keeps them visible for the one-off decision they do need.
         "blockedPublications": edition_counts.get(PUBLICATION_BLOCKED_STATUS, 0),
     }
-    if problems:
-        raise DigestAuditError("; ".join(problems))
     return status
 
 

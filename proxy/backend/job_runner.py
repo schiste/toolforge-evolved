@@ -121,7 +121,7 @@ def _skipped(**detail: int | None) -> int:
     return job_contract.EXIT_SKIPPED
 
 
-def _publish(name: str, summary: object) -> None:
+def publish_summary(name: str, summary: object) -> None:
     """Print the run summary, and hand it to the guard if the guard asked for it.
 
     The process that knows what the run did cannot write the job_runs row: the
@@ -153,7 +153,7 @@ def _run_once(
     if not lock:
         summary = body()
         if summary is not None:
-            _publish(name, summary)
+            publish_summary(name, summary)
         return job_contract.EXIT_OK
 
     lock_name = f"{LOCK_PREFIX}{name}"
@@ -183,7 +183,7 @@ def _run_once(
             return _skipped(heldBy=db.advisory_lock_holder(lock_name))
         summary = body()
     if summary is not None:
-        _publish(name, summary)
+        publish_summary(name, summary)
     return job_contract.EXIT_OK
 
 
