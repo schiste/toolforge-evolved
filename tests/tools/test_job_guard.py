@@ -7,6 +7,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 GUARD = ROOT / "tools" / "job_guard.sh"
 
@@ -383,6 +385,29 @@ def _guard_env(state_dir: Path, heartbeat: str = "1") -> dict[str, str]:
         "TOOLHUB_JOB_GUARD_HEARTBEAT_SECONDS": heartbeat,
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
     }
+
+
+def test_guard_reaps_the_heartbeat_timer(tmp_path):
+    pid_file = tmp_path / "timer.pid"
+    timer = tmp_path / "sleep"
+    timer.write_text('#!/bin/sh\necho "$$" > "$GUARD_TIMER_PID_FILE"\nexec /bin/sleep "$@"\n')
+    timer.chmod(0o755)
+    env = _guard_env(tmp_path, heartbeat="30")
+    env.update(PATH=f"{tmp_path}{os.pathsep}{env['PATH']}", GUARD_TIMER_PID_FILE=str(pid_file))
+    subprocess.run(
+        [
+            "sh", str(GUARD), "--job-name", "example", "--", "sh", "-c",
+            'while [ ! -s "$GUARD_TIMER_PID_FILE" ]; do /bin/sleep 0.02; done',
+        ],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=10, check=True,
+    )
+    pid = int(pid_file.read_text())
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return
+    os.kill(pid, signal.SIGTERM)
+    pytest.fail("heartbeat timer was still running after the guard exited")
 
 
 def test_a_running_job_keeps_its_own_lock_fresh(tmp_path):
