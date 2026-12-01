@@ -163,7 +163,10 @@ export const EXPERIMENTS = [
 					"experiments.docsPagesCurrent",
 					"The /api-docs page includes same-origin endpoint forms, formatted JSON output, schema links, and official Toolhub/Wikimedia documentation links."
 				),
-				need: t("experiments.docsPagesNeed", "Curated GET /api/... explorer plus static documentation pages"),
+				need: t(
+					"experiments.docsPagesNeed",
+					"Curated GET /v1/catalog/... explorer plus static documentation pages"
+				),
 				tryHref: "/api-docs",
 				tryLabel: t("experiments.docsPagesTry", "API explorer")
 			},
@@ -356,7 +359,7 @@ export const EXPERIMENTS = [
 					"experiments.favoritesCurrent",
 					"Signed-in changes write to Toolhub favorites; Evolved keeps a local cache/fallback."
 				),
-				need: "POST / DELETE /api/user/favorites/",
+				need: "POST /v1/write/user/favorites/ and DELETE /v1/write/user/favorites/{name}/",
 				tryHref: "/favorites",
 				tryLabel: t("experiments.favoritesTry", "Open favorites")
 			},
@@ -367,7 +370,7 @@ export const EXPERIMENTS = [
 					"experiments.listsCurrent",
 					"Official list create/edit/delete when permitted; local draft lists remain as fallback."
 				),
-				need: "POST / PUT / DELETE /api/lists/",
+				need: "POST /v1/write/lists/ and PUT or DELETE /v1/write/lists/{id}/",
 				tryHref: "/my-lists",
 				tryLabel: t("experiments.listsTry", "Your lists")
 			},
@@ -392,7 +395,7 @@ export const EXPERIMENTS = [
 					"experiments.editToolCurrent",
 					"Official PUT when Toolhub permits; rejected edits remain local overlays."
 				),
-				need: "PUT /api/tools/{name}/ and edit permissions"
+				need: "PUT /v1/write/tools/{name}/ and edit permissions"
 			},
 			{
 				name: t("experiments.editAnnosName", "Edit annotations"),
@@ -401,7 +404,7 @@ export const EXPERIMENTS = [
 					"experiments.editAnnosCurrent",
 					"Official annotation PUT first; rejected annotations remain local overlays."
 				),
-				need: "PUT /api/tools/{name}/annotations/"
+				need: "PUT /v1/write/tools/{name}/annotations/"
 			},
 			{
 				name: t("experiments.writeReviewName", "Review changes and delete"),
