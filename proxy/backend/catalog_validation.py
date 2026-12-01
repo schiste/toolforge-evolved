@@ -61,7 +61,11 @@ def _probe_target(url: str) -> str:
     string may select a different resource, so it is left alone and probed on
     its own.
     """
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        # Let the probe record this as one invalid target and continue the sweep.
+        return url
     if not parts.query:
         return url
     query = parse_qsl(parts.query, keep_blank_values=True)

@@ -100,10 +100,37 @@ def test_candidate_rows_are_bounded_by_the_limit():
     assert len(candidates) == 1
 
 
-
 def _work(summary):
     """The summary without its timing, which is a real clock and not an assertion."""
     return {key: value for key, value in summary.items() if key not in {"spentSeconds", "budgeted"}}
+
+
+def test_a_malformed_url_is_recorded_without_aborting_the_candidate_scan(monkeypatch):
+    malformed = "https://[broken.example/path?action=raw"
+    good = "https://good.example/path"
+    with db.session_scope() as s:
+        s.add(CatalogToolProjection(tool_name="alpha", effective_record={"url": malformed}))
+        s.add(CatalogToolProjection(tool_name="beta", effective_record={"url": good}))
+
+    real_probe = outbound.probe_reachable
+
+    def probe(session, url, *, caller):
+        if url == malformed:
+            return real_probe(session, url, caller=caller)
+        return outbound.ProbeResponse(url=url, status_code=200, content_type="text/plain")
+
+    monkeypatch.setattr(outbound, "probe_reachable", probe)
+    assert _work(catalog_validation.refresh_candidates()) == {
+        "candidates": 2,
+        "processed": 2,
+        "recorded": 2,
+        "reachable": 1,
+        "errors": 1,
+    }
+    with db.session_scope() as s:
+        assert s.get(CatalogToolProjection, "alpha").validation["url"]["reachable"] is False
+        assert s.get(CatalogToolProjection, "beta").validation["url"]["reachable"] is True
+
 
 def test_record_ignores_a_projection_deleted_after_the_probe_started():
     with db.session_scope() as s:
