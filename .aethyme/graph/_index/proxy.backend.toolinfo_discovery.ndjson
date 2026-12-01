@@ -25,6 +25,7 @@
 {"module":"proxy.backend.toolinfo_discovery","symbol":"ToolinfoDiscovery.tool_name.in_","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:e7qdzxxg2slvsfy4mykqnrjoty","file":"proxy/backend/toolinfo_discovery.py"}
 {"module":"proxy.backend.toolinfo_discovery","symbol":"ToolinfoDiscoveryMeta","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:uwo7n7kpyclqffgwlyqegksn4e","file":"proxy/backend/toolinfo_discovery.py"}
 {"module":"proxy.backend.toolinfo_discovery","symbol":"ToolinfoDiscoveryMeta","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wfjliupnsgdgahjadifyrxh4xq","file":"proxy/backend/toolinfo_discovery.py"}
+{"module":"proxy.backend.toolinfo_discovery","symbol":"TypeError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:m4m7drhudyz76pakzn2bmpasmm","file":"proxy/backend/toolinfo_discovery.py"}
 {"module":"proxy.backend.toolinfo_discovery","symbol":"UA","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:aewb5jdp7kfgzn5lnedhvydfsu","file":"proxy/backend/toolinfo_discovery.py"}
 {"module":"proxy.backend.toolinfo_discovery","symbol":"_JSON_CALLER","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:27fh6c4urcepwburlblq7fh2ui","file":"proxy/backend/toolinfo_discovery.py"}
 {"module":"proxy.backend.toolinfo_discovery","symbol":"_XML_CALLER","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:mlkfiguiyn4ivngash3emy5ilm","file":"proxy/backend/toolinfo_discovery.py"}
