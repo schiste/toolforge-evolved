@@ -452,6 +452,60 @@ test("stop() detaches every pointer listener (mousemove, mouseleave, click)", ()
 	assert.doesNotThrow(() => handle.stop()); // idempotent
 });
 
+test("keyboard controls zoom, fit and pan the graph and release shortcuts on stop", () => {
+	const graph = document.createElement("div");
+	graph.className = "graph";
+	graph.innerHTML = "<output data-graph-zoom></output><div></div>";
+	document.body.append(graph);
+	const container = graph.lastElementChild;
+	const handle = forceGraph(container, { nodes: [{ id: "one", title: "One" }], edges: [] });
+	const canvas = container.querySelector("canvas");
+	const tip = container.querySelector(".graph__tip");
+	const zoom = graph.querySelector("[data-graph-zoom]");
+	const press = (key) => {
+		const event = new KeyboardEvent("keydown", { key, cancelable: true });
+		canvas.dispatchEvent(event);
+		return event.defaultPrevented;
+	};
+
+	try {
+		for (const [key, level] of [
+			["+", "120%"],
+			["=", "144%"],
+			["-", "120%"],
+			["0", "100%"],
+			["F", "250%"]
+		]) {
+			assert.equal(press(key), true, key);
+			assert.equal(zoom.textContent, level, key);
+		}
+		assert.equal(press("x"), false);
+		assert.equal(zoom.textContent, "250%");
+
+		const { x, y } = handle.positions().one;
+		for (const [key, horizontal, vertical] of [
+			["ArrowLeft", 42, 0],
+			["ArrowRight", -42, 0],
+			["ArrowUp", 0, 42],
+			["ArrowDown", 0, -42]
+		]) {
+			assert.equal(press("0"), true);
+			assert.equal(press(key), true);
+			move(canvas, x, y);
+			assert.equal(tip.hidden, true, key);
+			move(canvas, x + horizontal, y + vertical);
+			assert.equal(tip.hidden, false, key);
+		}
+		assert.equal(press("0"), true);
+		move(canvas, x, y);
+		assert.equal(tip.hidden, false);
+	} finally {
+		handle.stop();
+	}
+	assert.equal(press("+"), false);
+	assert.equal(zoom.textContent, "100%");
+});
+
 test("redraw() is callable without throwing", () => {
 	const { handle } = build({ nodes: [{ id: "n1", title: "Node One" }], edges: [] }, { height: 480 });
 	assert.doesNotThrow(() => handle.redraw());
