@@ -173,6 +173,7 @@ class Results:
     unsupported: int = 0
     missing: int = 0
     errors: int = 0
+    count_errors: int = 0
     requests: int = 0
     stopped_on_budget: bool = False
     remaining: int | None = None
@@ -188,6 +189,7 @@ class Results:
             "unsupported": self.unsupported,
             "missing": self.missing,
             "errors": self.errors,
+            "countErrors": self.count_errors,
             "requests": self.requests,
             "stoppedOnBudget": self.stopped_on_budget,
             "rateLimitRemaining": self.remaining,
@@ -237,6 +239,24 @@ def _fetch(
     return response
 
 
+def _read_count(lane: Lane, ref: source_hosts.ProjectRef, url: str) -> int | None:
+    """Keep failures of an optional count separate from the project fetch."""
+    try:
+        response = _fetch(lane, url, ref)
+        if response is None:
+            return None
+        if response.status_code == HTTPStatus.OK:
+            return source_hosts.count_from_response(
+                ref, response.headers, source_hosts.decode_payload(ref, response.body)
+            )
+        error = f"HTTP {response.status_code}"
+    except (ValueError, requests.RequestException) as exc:
+        error = type(exc).__name__
+    lane.results.count_errors += 1
+    _remember_error(lane.results, f"{url}: repository count unavailable ({error})")
+    return None
+
+
 def _counts(lane: Lane, ref: source_hosts.ProjectRef) -> tuple[int | None, int | None]:
     """Read the contributor and commit totals, for the hosts that publish them.
 
@@ -245,19 +265,8 @@ def _counts(lane: Lane, ref: source_hosts.ProjectRef) -> tuple[int | None, int |
     this project stores none.
     """
     caps = source_hosts.capabilities(ref)
-    contributors = commits = None
-    if caps.contributor_count:
-        response = _fetch(lane, source_hosts.contributor_count_url(ref), ref)
-        if response is not None and response.status_code == HTTPStatus.OK:
-            contributors = source_hosts.count_from_response(
-                ref, response.headers, source_hosts.decode_payload(ref, response.body)
-            )
-    if caps.commit_count:
-        response = _fetch(lane, source_hosts.commit_count_url(ref), ref)
-        if response is not None and response.status_code == HTTPStatus.OK:
-            commits = source_hosts.count_from_response(
-                ref, response.headers, source_hosts.decode_payload(ref, response.body)
-            )
+    contributors = _read_count(lane, ref, source_hosts.contributor_count_url(ref)) if caps.contributor_count else None
+    commits = _read_count(lane, ref, source_hosts.commit_count_url(ref)) if caps.commit_count else None
     return contributors, commits
 
 
