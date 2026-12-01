@@ -178,6 +178,47 @@ test("backendGetJson dedupes public search and graph reads without caching priva
 });
 
 // ----------------------------------------------------------------- fetchJson retries
+test("cachedCanonicalTools preserves search filters and normalizes only catalog records", async () => {
+	const catalogRecord = { name: "citation finder", title: "Citation Finder", url: "https://example.test/" };
+	const requests = [];
+	globalThis.fetch = async (input) => {
+		const url = new URL(String(input), "https://toolhub-evolved.test");
+		assert.equal(url.pathname, "/v1/canonical/tools/");
+		requests.push(Object.fromEntries(url.searchParams));
+		return Response.json(
+			requests.length === 1 ? { results: [null, { name: "missing-record" }, { record: catalogRecord }] } : null
+		);
+	};
+
+	const result = await api.cachedCanonicalTools({
+		names: ["citation finder", "", "archive"],
+		q: "journal & news",
+		includeArchived: true,
+		statuses: ["active", "archived"],
+		limit: 5
+	});
+	assert.equal(result.length, 1);
+	assert.equal(result[0].name, "citation finder");
+	assert.equal(result[0].title, "Citation Finder");
+	assert.deepEqual(result[0].canonicalRecord, catalogRecord);
+
+	assert.deepEqual(await api.cachedCanonicalTools({ names: ["citation finder", "archive"] }), []);
+	assert.deepEqual(await api.cachedCanonicalTools({ statuses: [] }), []);
+	assert.deepEqual(await api.cachedCanonicalTools(), []);
+	assert.deepEqual(requests, [
+		{
+			names: "citation finder,archive",
+			q: "journal & news",
+			include_archived: "1",
+			status: "active,archived",
+			limit: "5"
+		},
+		{ names: "citation finder,archive", limit: "2" },
+		{ status: "", limit: "24" },
+		{ limit: "24" }
+	]);
+});
+
 test("apiGet retries network errors with exact backoff and rethrows after the cap", async () => {
 	const sleeps = [];
 	const realSetTimeout = globalThis.setTimeout;
@@ -325,6 +366,54 @@ test("read timeout composes with caller cancellation", async () => {
 	caller.abort(new DOMException("Caller stopped", "AbortError"));
 	await assert.rejects(pending, (error) => error?.name === "AbortError");
 	assert.equal(receivedSignal.aborted, true);
+});
+
+test("fetchRead claims a preflight response once, leaving other preflights untouched", async () => {
+	const url = "/api/tools/prefetched/";
+	const response = new Response("warm");
+	const other = Promise.resolve(new Response("other"));
+	const started = new Map([
+		[url, Promise.resolve(response)],
+		["/api/other/", other]
+	]);
+	vi.stubGlobal("__preflight", started);
+	globalThis.fetch = vi.fn(async () => new Response("network"));
+	try {
+		const cold = await api.fetchRead("/api/no-preflight/");
+		assert.equal(await cold.text(), "network");
+		assert.equal(await api.fetchRead(url), response);
+		assert.deepEqual([...started], [["/api/other/", other]]);
+		const repeated = await api.fetchRead(url);
+		assert.equal(await repeated.text(), "network");
+		assert.deepEqual(
+			globalThis.fetch.mock.calls.map(([input]) => input),
+			["/api/no-preflight/", url]
+		);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
+
+test("fetchRead times out a preflight and cancels its body if it arrives late", async () => {
+	const url = "/api/tools/stalled-preflight/";
+	const { promise, resolve } = Promise.withResolvers();
+	vi.stubGlobal("__preflight", new Map([[url, promise]]));
+	globalThis.fetch = vi.fn();
+	vi.useFakeTimers();
+	try {
+		const request = api.fetchRead(url);
+		const rejection = assert.rejects(request, { name: "TimeoutError", message: "Read timed out" });
+		await vi.advanceTimersByTimeAsync(api.READ_TIMEOUT_MS);
+		await rejection;
+		const cancel = vi.fn(() => Promise.reject(new Error("stream already closed")));
+		resolve({ body: { cancel } });
+		await Promise.resolve();
+		assert.equal(cancel.mock.calls.length, 1);
+		assert.equal(globalThis.fetch.mock.calls.length, 0);
+	} finally {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	}
 });
 
 // ----------------------------------------------------------------- SWR cache
@@ -507,6 +596,37 @@ test("apiGet discards cached data beyond the stale-if-error window", async () =>
 		assert.equal(calls, 2);
 	} finally {
 		nowSpy.mockRestore();
+	}
+});
+
+test("apiCached recognizes a persisted query through the end of its usable lifetime without requesting it", async () => {
+	const clock = vi.spyOn(Date, "now").mockReturnValue(50_000_000);
+	const request = vi.fn(async () => Response.json({ records: [] }));
+	globalThis.fetch = request;
+	const path = "/search/tools/";
+	const params = { q: "cite new" };
+	const url = "/v1/catalog/search/tools/?q=cite+new";
+	try {
+		assert.equal(api.apiCached(path, params), false);
+		await api.apiGet(path, params);
+		api.flushApiCache();
+		const reloaded = await import("../../public_html/lib/core/api.js?cache-probe-test");
+		assert.equal(reloaded.apiCached(path, params), true);
+		assert.equal(reloaded.apiCached(path), false);
+		assert.equal(reloaded.apiCached(path, { q: "other" }), false);
+
+		const policy = api.apiCachePolicy(url);
+		const usableUntil = Date.now() + policy.freshMs + policy.staleIfErrorMs;
+		clock.mockReturnValue(usableUntil);
+		assert.equal(reloaded.apiCached(path, params), true);
+		clock.mockReturnValue(usableUntil + 1);
+		assert.equal(reloaded.apiCached(path, params), false);
+		assert.deepEqual(
+			request.mock.calls.map(([input]) => input),
+			[url]
+		);
+	} finally {
+		clock.mockRestore();
 	}
 });
 

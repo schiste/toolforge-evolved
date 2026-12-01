@@ -3,8 +3,8 @@
   "available": true,
   "source_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
   "indexed_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
-  "source_tree_sha256": "c066491ab28db66fd5d94088afea3d962eb52ba7edcf7aad593901ddb39994cb",
-  "indexed_tree_sha256": "c066491ab28db66fd5d94088afea3d962eb52ba7edcf7aad593901ddb39994cb",
+  "source_tree_sha256": "314f98e9c52d5520d084bdffd8a85b5f31c90c4255ff7cf4acedc85ff9e20691",
+  "indexed_tree_sha256": "314f98e9c52d5520d084bdffd8a85b5f31c90c4255ff7cf4acedc85ff9e20691",
   "engine_version": "0.8.26",
   "coverage_mode": "partial",
   "safe_to_use": false,
@@ -22,19 +22,19 @@
     "excluded": 12
   },
   "bytes": {
-    "discovered": 10852726,
-    "eligible": 10677991,
-    "parsed": 8473087,
+    "discovered": 10864336,
+    "eligible": 10689601,
+    "parsed": 8484697,
     "partial": 0,
     "unsupported": 39322,
     "non_code": 2165582,
     "excluded": 174735,
-    "source_read": 10373703
+    "source_read": 10385313
   },
   "by_language": {
     "javascript": {
       "files": 224,
-      "bytes": 2760265,
+      "bytes": 2771875,
       "parsed": 224,
       "partial": 0,
       "unsupported": 0,
@@ -135,7 +135,7 @@
     },
     "oxc_parser": {
       "files": 226,
-      "bytes": 2768355,
+      "bytes": 2779965,
       "parsed": 226,
       "partial": 0,
       "unsupported": 0,
@@ -166,7 +166,7 @@
     "parser_unavailable": 7
   },
   "node_counts_by_kind": {
-    "behavior_test_surface": 4172,
+    "behavior_test_surface": 4182,
     "class": 307,
     "config_value": 1698,
     "credential_operation": 462,
@@ -188,7 +188,7 @@
     "non_code": 2420,
     "partial_knowledge": 40774,
     "sub_symbol": 2764,
-    "surface_flow_node": 4796,
+    "surface_flow_node": 4806,
     "type_defining": 323
   },
   "edge_counts_by_kind": {
@@ -202,17 +202,17 @@
     "imports": 6386,
     "issues_credential": 53,
     "stores_credential": 22,
-    "tested_by": 4172,
+    "tested_by": 4182,
     "tests": 2912,
     "uses_credential": 347,
-    "validates_credential": 4199
+    "validates_credential": 4209
   },
   "edge_counts_by_category": {
     "behavioral": 34388,
     "documentation": 358,
     "structural": 20097,
-    "surface_flow_edge": 8968,
+    "surface_flow_edge": 8988,
     "test": 2912
   },
-  "unit_count": 16136
+  "unit_count": 16146
 }
