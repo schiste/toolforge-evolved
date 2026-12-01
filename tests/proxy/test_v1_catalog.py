@@ -534,21 +534,42 @@ def test_catalog_named_resources_are_local_and_report_missing_rows(client, monke
     assert missing.status_code == 404
 
 
+def test_catalog_schema_and_index_only_advertise_local_public_reads(client, monkeypatch):
+    def fail(_url):
+        raise AssertionError("the Evolved contract must not read upstream cache entries")
+
+    monkeypatch.setattr(catalog_read, "cached_payload", fail)
+    response = client.get("/v1/catalog/schema/?format=openapi")
+    assert response.status_code == 200
+    schema = response.get_json()
+    assert schema["openapi"] == "3.0.3"
+    assert schema["servers"] == [{"url": "/"}]
+    assert "/v1/catalog/search/tools/" in schema["paths"]
+    assert "/v1/catalog/tools/{name}/" in schema["paths"]
+    assert all(path.startswith("/v1/catalog/") for path in schema["paths"])
+    assert all(set(operations) == {"get"} for operations in schema["paths"].values())
+
+    index = client.get("/v1/catalog/").get_json()
+    assert set(index) == {path for path in schema["paths"] if "{" not in path}
+    for path in index:
+        assert client.get(path).status_code == 200, path
+
+
 def test_catalog_cached_compatibility_surface_never_falls_through_to_network(client, monkeypatch):
     monkeypatch.setattr(catalog_read, "replica_status", lambda: {"status": "idle"})
     monkeypatch.setattr(catalog_read, "cached_payload", lambda _url: None)
-    missing = client.get("/v1/catalog/schema/?format=openapi")
+    missing = client.get("/v1/catalog/crawler/runs/?page_size=12")
     assert missing.status_code == 503
     assert missing.get_json()["replica"] == {"status": "idle"}
 
     monkeypatch.setattr(
         catalog_read,
         "cached_payload",
-        lambda _url: (b'{"openapi":"3"}', "application/json", 200),
+        lambda _url: (b'{"results":[]}', "application/json", 200),
     )
-    cached = client.get("/v1/catalog/schema/?format=openapi")
+    cached = client.get("/v1/catalog/crawler/runs/?page_size=12")
     assert cached.status_code == 200
-    assert cached.get_json() == {"openapi": "3"}
+    assert cached.get_json() == {"results": []}
     assert cached.headers["X-Toolhub-Evolved-Source"] == "local-replica"
 
 

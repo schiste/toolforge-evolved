@@ -185,20 +185,53 @@ def test_catalog_cache_miss_never_contacts_upstream(client):
     assert response.headers["X-Toolhub-Evolved-Upstream"] == "none"
 
 
+def test_legacy_health_serves_liveness_without_the_cache(client, monkeypatch):
+    def fail(_url):
+        raise AssertionError("liveness should not consult the replica")
+
+    monkeypatch.setattr(proxy_app.api_cache, "get", fail)
+    for path in ("/api/health", "/api/health/"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.get_json() == {"ok": True, "status": "alive"}
+
+
+@pytest.mark.parametrize(
+    ("legacy", "local"),
+    [
+        ("/api/", "/v1/catalog/"),
+        ("/api/search/tools/?q=mcp&page_size=1", "/v1/catalog/search/tools/?q=mcp&page_size=1"),
+        ("/api/tools/?format=json", "/v1/catalog/search/tools/?format=json"),
+        ("/api/lists/?featured=true", "/v1/catalog/lists/?featured=true"),
+        ("/api/recent/", "/v1/catalog/recent/"),
+    ],
+)
+def test_legacy_catalog_cache_miss_redirects_to_local_reads(client, legacy, local):
+    response = client.get(legacy)
+    assert response.status_code == 307
+    assert response.headers["Location"] == local
+
+
+def test_legacy_schema_redirects_to_the_local_catalog_contract(client):
+    response = client.get("/api/schema/?format=openapi")
+    assert response.status_code == 308
+    assert response.headers["Location"] == "/v1/catalog/schema/"
+
+
 def test_catalog_compatibility_route_serves_expired_local_row(client):
     proxy_app.api_cache.put_success(
-        "https://toolhub.wikimedia.org/api/schema/",
+        "https://toolhub.wikimedia.org/api/crawler/runs/",
         proxy_app.api_cache.CacheableResponse(
             status=200,
             content_type="application/json",
-            body=b'{"openapi":"3.0.0"}',
+            body=b'{"results":[]}',
         ),
         fresh_seconds=-1,
         stale_if_error_seconds=0,
     )
-    response = client.get("/api/schema/")
+    response = client.get("/api/crawler/runs/")
     assert response.status_code == 200
-    assert response.get_json() == {"openapi": "3.0.0"}
+    assert response.get_json() == {"results": []}
     assert response.headers["X-Toolhub-Evolved-Cache"] == "replica"
     assert response.headers["X-Toolhub-Evolved-Upstream"] == "none"
 

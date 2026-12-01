@@ -29,27 +29,20 @@ supported writes back to official Toolhub when users sign in with Toolhub OAuth.
 
 ## Architecture
 
-The Toolhub API sends **no CORS headers**, so the browser can't call it directly
-from another origin. The Flask app (`proxy/app.py`) serves everything from one
-origin:
+The Flask app (`proxy/app.py`) serves the SPA and the Toolhub Evolved API from
+one origin. Scheduled jobs synchronize a local catalog from official Toolhub.
+The SPA reads the latest complete replica generation through `/v1/catalog/*`.
+Find the supported public read endpoints in the
+[OpenAPI schema](https://toolhub-evolved.toolforge.org/v1/catalog/schema/)
+and [API explorer](https://toolhub-evolved.toolforge.org/api-docs).
 
-1. Serves the static SPA from `public_html/`.
-2. Reverse-proxies read-only `GET /api/*` to `toolhub.wikimedia.org/api/*`.
-3. Hosts the production backend (`proxy/backend/`): Toolhub OAuth sign-in,
-   server-side storage of the user's official Toolhub grant, the `/v1/overlay/*`
-   API for Evolved-local data, and the `/v1/write/*` official-first lifecycle
-   that validates locally, checks Evolved policy, attempts Toolhub, and stores
-   sync/fallback metadata. Upstream catalog data is never mirrored: if a record
-   exists on Toolhub, the live API is its source of truth and our database only
-   holds the delta (see
-   [`docs/PRODUCTION.md`](docs/PRODUCTION.md)).
+The backend (`proxy/backend/`) uses Toolhub OAuth for sign-in and stores the
+official grant server-side. The `/v1/overlay/*` API holds Evolved-local
+data, and the `/v1/write/*` lifecycle validates supported writes, checks
+Evolved policy, attempts Toolhub, and stores sync and fallback metadata.
+See [Production architecture](docs/PRODUCTION.md).
 
-The SPA (`public_html/main.js`, `public_html/views/`, and `public_html/lib/`) fetches everything live through `/api/…` — there is
-no bundled catalog. Live endpoints used: `/api/search/tools/` (faceted),
-`/api/tools/{name}/`, `/api/tools/{name}/revisions/`, `/api/lists/`, `/api/users/`,
-`/api/recent/`, `/api/auditlogs/`, `/api/crawler/runs/`, `/api/ui/home/`.
-
-Signed-out users get live Toolhub reads only. Signed in with Toolhub,
+When signed in with Toolhub,
 localStorage acts as a synchronous cache of the server overlay: it is pulled from
 `GET /v1/overlay/` at boot and overlay mutations write through with
 `PUT /v1/overlay/<key>`. Supported create/update/delete actions first call the
@@ -88,9 +81,9 @@ claude mcp add --transport http toolhub-discovery https://toolhub-evolved.toolfo
 
 **Tools** — all read-only, no authentication:
 
-- **`search_tools(query, limit=10)`** — relevance-ranked search across the latest complete local Toolhub catalog generation. Keep queries short (2-3 content words).
-- **`facet_tools(...)`** — filter tools by technical signals (`dependency`, `api`, `detected_technology`) or declared catalog metadata (`declared_technology`, `tool_type`, `keyword`, `wiki`, `license`, `ui_language`, `task`, `audience`). Results include adoption counts; legacy `technology` remains an alias for `detected_technology`.
-- **`list_facet_values(type)`** — list distinct values of one facet type, adoption-ranked. Call before `facet_tools` to learn what values exist.
+- **`search_tools(query, limit=10)`** — any word can match. Tools containing every word rank first. Use 2-3 distinctive words and review the first page.
+- **`facet_tools(...)`** — filter tools by technical signals (`dependency`, `api`, `detected_technology`) or catalog metadata (`declared_technology`, `tool_type`, `keyword`, `wiki`, `license`, `ui_language`, `task`, `audience`). Results include tool counts. Legacy `technology` remains an alias for `detected_technology`. Pair facets with text search when metadata may be missing.
+- **`list_facet_values(type, value)`** — list the top 100 values of one facet by tool count. Pass an optional exact `value` to look up a rare term, such as `mcp` for `keyword`.
 - **`get_tool(name)`** — fetch one tool's full canonical Toolhub record by exact name.
 
 **Prompt**:
@@ -157,14 +150,14 @@ does not expose. The feature-by-feature realization plan lives in
 
 ## Run locally
 
-The app needs the proxy running (so `/api/*` resolves and CORS is avoided):
+Run the Flask app to serve the SPA and local catalog endpoints:
 
 ```sh
 cd proxy
 python3 -m venv venv && venv/bin/pip install -r requirements.txt
 export TOOLHUB_INSECURE_COOKIES=1   # local dev over http: relax Secure cookies
 venv/bin/python app.py
-# → http://localhost:8000/   (serves the SPA and proxies /api to Toolhub)
+# → http://localhost:8000/   (serves the SPA and local catalog API)
 ```
 
 `TOOLHUB_INSECURE_COOKIES=1` marks the process as local development. Without it

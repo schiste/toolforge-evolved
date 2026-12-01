@@ -120,23 +120,18 @@ _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
         "name": "search_tools",
         "annotations": dict(_READ_ONLY_TOOL_ANNOTATIONS),
         "description": (
-            "Relevance-ranked word search over every Wikimedia tool in the Toolhub "
-            "catalog -- including the gadgets and user scripts Toolhub Evolved "
-            "contributes -- served from a synchronized local replica. Covers the latest "
-            "complete catalog generation without request-time upstream calls. A tool "
-            "matches when ANY of your words appears in its name, title, keywords or "
-            "description; tools containing every word rank first, then a word as the "
-            "whole title outranks the same word in keywords, which outranks it in the "
-            "description. Plain plurals match their singular ('pageviews' finds "
-            "'pageview'); there is no other stemming or fuzzy matching. Keep queries "
-            "SHORT and distinctive (2-3 content words), since a merely plausible word "
-            "('wikipedia', 'tool') widens the tail without changing the top results, "
-            "and read the first page rather than the count."
+            "Any word can match. Tools matching every word rank first. Title matches outrank "
+            "keyword and description matches. Use 2-3 distinctive words and judge the first page. "
+            "Common words broaden the results. Searches the local Wikimedia catalog, including "
+            "gadgets and user scripts."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Search text"},
+                "query": {
+                    "type": "string",
+                    "description": "Use 2-3 distinctive words. Quotation marks still use word matching.",
+                },
                 "limit": {"type": "integer", "minimum": 1, "maximum": _MAX_TOOL_RESULTS, "default": 10},
             },
             "required": ["query"],
@@ -154,12 +149,10 @@ _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
             "detected meaning. Filters AND together. These three are DETECTED "
             "from source code, so they cover only tools with a scanned repository — check the "
             "returned coverage field; an empty result is not proof that no such tool exists. "
-            "You can also filter on DECLARED catalog metadata, which covers every tool: "
-            "declared_technology, tool_type (e.g. 'bot', 'web app'), keyword, wiki, license, "
-            "ui_language, and — for what a tool is FOR rather than what it is built from — "
-            "task and audience. Those two "
-            "are only filled in for a small minority of tools, so use them to narrow a "
-            "search, never to conclude that nothing does a thing."
+            "Catalog metadata filters include declared_technology, tool_type (e.g. 'bot', 'web app'), "
+            "keyword, wiki, license, ui_language, task, and audience. Records may have gaps in these "
+            "fields, especially task and audience. Use text search alongside facets to find tools "
+            "with sparse metadata."
         ),
         "inputSchema": {
             "type": "object",
@@ -189,18 +182,17 @@ _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
         "name": "list_facet_values",
         "annotations": dict(_READ_ONLY_TOOL_ANNOTATIONS),
         "description": (
-            "List the distinct values of one facet type ranked by how many tools carry "
-            "each — the ecosystem's actual adoption ranking. Call before facet_tools to "
-            "learn what values exist. Detected types (scanned repos only): dependency, api, "
-            "detected_technology (technology is a legacy alias). Declared types: "
-            "declared_technology, tool_type, keyword, wiki, license, ui_language, task, and audience. "
-            "The last two are sparsely "
-            "filled but the only values describing what a tool is FOR. The response "
-            "says which family a type belongs to."
+            "List the top 100 values for a facet by tool count. Pass value to check an exact "
+            "term, including rare values outside the top 100. Detected types (scanned repos): "
+            "dependency, api, detected_technology (technology is a legacy alias). Catalog types: "
+            "declared_technology, tool_type, keyword, wiki, license, ui_language, task, and audience."
         ),
         "inputSchema": {
             "type": "object",
-            "properties": {"type": {"type": "string"}},
+            "properties": {
+                "type": {"type": "string"},
+                "value": {"type": "string", "description": "Optional exact facet term, case-insensitive."},
+            },
             "required": ["type"],
         },
     },
@@ -282,16 +274,17 @@ def _tool_list_facet_values(arguments: dict[str, Any]) -> dict[str, Any]:
         valid_types = ", ".join(sorted(v1_facets.FILTER_PARAMS))
         msg = f"type must be one of: {valid_types}"
         raise _ToolError(msg)
-    # Through the same cached accessor as the REST route (Phase 3 Task 3) —
-    # this tool is the fan-out surface the cache exists for.
-    listing = v1_facets.cached_facet_values(facet_type, limit=facets_backend.DEFAULT_VALUE_RESULTS)
-    disclosed = v1_facets.cached_coverage()
-    return {
-        "type": public_type,
-        "values": listing["values"],
-        "totalValues": listing["totalValues"],
-        "coverage": disclosed,
-    }
+    if "value" in arguments:
+        value = arguments["value"]
+        if not isinstance(value, str) or not value.strip():
+            msg = "value must be a non-empty string"
+            raise _ToolError(msg)
+        with db.session_scope() as s:
+            values = facets_backend.facet_value_counts(s, facet_type, limit=1, value=value)
+        listing = {"values": values, "totalValues": len(values)}
+    else:
+        listing = v1_facets.cached_facet_values(facet_type, limit=facets_backend.DEFAULT_VALUE_RESULTS)
+    return {"type": public_type, **listing, "coverage": v1_facets.cached_coverage()}
 
 
 def _tool_get_tool(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -419,12 +412,14 @@ _PRIOR_ART_PROMPT = (
     "2. **facet_tools(dependency=[], api=[], detected_technology=[], "
     "declared_technology=[], tool_type=[], keyword=[], wiki=[], license=[], "
     "ui_language=[], task=[], audience=[], limit=25)**: Find tools by technical "
-    "signals (detected packages, APIs, and languages) or declared catalog metadata. "
+    "signals (detected packages, APIs, and languages) or catalog metadata. "
     "The legacy `technology` parameter remains an alias for `detected_technology`. "
     "Check the returned `coverage` field — an empty detected result may reflect "
-    "limited repository scanning, not absence of tools.\n\n"
-    "3. **list_facet_values(type)**: List adoption-ranked values of a facet type "
-    "before calling facet_tools. Canonical public types: dependency, api, "
+    "limited repository scanning. Catalog metadata can also have gaps, so combine "
+    "facet filters with text search, especially for keywords, tasks and audiences.\n\n"
+    "3. **list_facet_values(type, value)**: List the top facet values by tool count "
+    "before calling facet_tools. Pass value to check an exact term outside that list. "
+    "Canonical public types: dependency, api, "
     "detected_technology (detected in scanned repos), declared_technology, "
     "tool_type, keyword, wiki, license, ui_language, task, and audience.\n\n"
     "## Methodology\n\n"
@@ -449,9 +444,9 @@ _PRIOR_ART_PROMPT = (
     "   - **Recommended Stack** (if novel): Name adopted packages, libraries, or "
     "frameworks you found via facet_tools, ranked by how many tools already use them "
     "(the facet_tools response includes adoption counts).\n\n"
-    "Always restate the `coverage` numbers returned by facet_tools. If no scanned "
-    "tool matches your predicted facet filters, phrase it as 'no scanned tool matches "
-    "[filter]' rather than implying absence from the full catalog.\n\n"
+    "Always restate the `coverage` numbers returned by facet_tools. If a detected "
+    "filter returns zero results, report 'no scanned tool matches [filter]'. For a "
+    "catalog metadata filter, report 'no tool has matching metadata for [filter]'.\n\n"
     "## Start now\n\n"
     "Apply the methodology above. Report your findings in the three sections. Cite "
     "tool names and specific evidence."

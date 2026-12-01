@@ -38,6 +38,7 @@ from backend.catalog_projection import (
     SOURCE_INFERENCE,
     SOURCE_OWNER_CURATION,
     SOURCE_REPOSITORY,
+    SOURCE_TITLE_KEYWORD,
     SOURCE_WIKI_TALK,
     SOURCE_WIKIMEDIA_USER_SCRIPT,
     STATUS_READY,
@@ -83,6 +84,7 @@ BUCKET_BY_SOURCE = {
     # human would move tens of thousands of values into the bucket this page
     # exists to keep honest.
     SOURCE_WIKI_TALK: BUCKET_CONVENTION,
+    SOURCE_TITLE_KEYWORD: BUCKET_CONVENTION,
     SOURCE_INFERENCE: BUCKET_AI,
 }
 

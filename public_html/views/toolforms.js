@@ -247,7 +247,8 @@ function withCatalogFieldProvenance(html, label, writeMeta, projection, field) {
 		verified_wiki_user_script_owner: t("toolforms.sourceOwnerCuration", "verified user-script owner curation"),
 		wiki_gadget_definition: t("toolforms.sourceGadgetDefinition", "wiki gadget definition"),
 		llm_inference: t("toolforms.sourceInference", "inferred from source code"),
-		wiki_talk_page: t("toolforms.sourceWikiTalk", "the talk page beside the wiki page")
+		wiki_talk_page: t("toolforms.sourceWikiTalk", "the talk page beside the wiki page"),
+		catalog_title_keyword: t("toolforms.sourceCatalogTitleKeyword", "the catalog title")
 	};
 	const source =
 		/** @type {Record<string, string>} */ (sourceLabels)[effective.source] ||

@@ -584,7 +584,7 @@ export const STATIC = {
 		<p>${t("static.about.catalogIntro", "Toolhub is a community-managed catalog of software tools used in the Wikimedia movement. Technical volunteers document the tools they build, and all Wikimedians can search the catalog, build lists, and share them.")}</p>
 		<p>${t("static.about.toolDefinition", 'A "tool" is defined inclusively: user scripts, gadgets, bots, templates, Lua modules, web applications and mobile apps that interact with Wikimedia projects. The catalog aims to be inclusive rather than exclusive, as long as an entry helps people work on the projects.')}</p>
 		<h2>${t("static.about.howToolsGetHere", "How tools get here")}</h2>
-		<p>${tWithElements("static.about.howToolsGetHereBody", "Tools enter the catalog three ways: by registering a $1 URL that Toolhub crawls roughly hourly, through the Toolhub UI, or via the API ($2). All paths validate against the same versioned schema, so the data stays consistent.", { html: code("toolinfo.json") }, { html: code("POST /api/tools/") })}</p>
+		<p>${tWithElements("static.about.howToolsGetHereBody", "Tools enter the catalog three ways: by registering a $1 URL that Toolhub crawls roughly hourly, through the Toolhub UI, or via the API ($2). All paths validate against the same versioned schema, so the data stays consistent.", { html: code("toolinfo.json") }, { html: code("POST https://toolhub.wikimedia.org/api/tools/") })}</p>
 		<h2>${t("static.about.coreVsAnnotations", "Core information vs. annotations")}</h2>
 		<p>${t("static.about.coreVsAnnotationsBody", "Each tool has authoritative core information, editable only by its owner or administrators, plus community annotations that any logged-in Wikimedian can enrich. When both are set for a field, Toolhub shows the core value, balancing maintainer control with community contribution.")}</p>
 		<p>${t("static.about.cc0", "Structured data is released under CC0; no attribution is required. A link back is welcome but optional. Sign in with Toolhub — no separate Evolved account\n\t\tor password is needed.")}</p>
@@ -671,13 +671,13 @@ export const STATIC = {
 	api: () => ({
 		title: t("static.api.title", "API"),
 		body: `
-		<p>${t("static.api.intro", "Toolhub is built API-first: everything you can do in this interface is also available over a documented HTTP API, so anyone can build their own tools on top of the catalog.")}</p>
+		<p>${t("static.api.intro", "Build on the Evolved catalog through its public read API. Official Toolhub provides a separate API for its own catalog and authenticated writes.")}</p>
 		<ul>
 			<li>${tWithElements("static.api.interactiveDocsItem", "Browse the interactive documentation at $1.", { html: ext("https://toolhub.wikimedia.org/api-docs", "toolhub.wikimedia.org/api-docs") })}</li>
-			<li>${tWithElements("static.api.evolvedApiDocsItem", "Use this prototype's $1 for read-only examples, response inspection, and schema pointers.", { html: `<a href="/api-docs">${esc(t("static.api.apiDocsPage", "API explorer"))}</a>` })}</li>
+			<li>${tWithElements("static.api.evolvedApiDocsItem", "Use Evolved’s $1 to try local read endpoints and inspect responses.", { html: `<a href="/api-docs">${esc(t("static.api.apiDocsPage", "API explorer"))}</a>` })}</li>
 			<li>${tWithElements("static.api.mcpItem", "Connect AI assistants to the local catalog through the read-only $1.", { html: `<a href="/mcp-server">${esc(t("static.api.mcpPage", "MCP server"))}</a>` })}</li>
-			<li>${tWithElements("static.api.openApiItem", "The OpenAPI schema and endpoints live under $1.", { html: ext("https://toolhub.wikimedia.org/api/", "/api/") })}</li>
-			<li>${tWithElements("static.api.writeAccessItem", "Read access is anonymous; creating or editing records uses your Wikimedia OAuth identity. For example, $1 adds a tool.", { html: code("POST /api/tools/") })}</li>
+			<li>${tWithElements("static.api.openApiItem", "The Evolved OpenAPI schema is available at $1.", { html: `<a href="/v1/catalog/schema/" target="_blank" rel="${EXTERNAL_REL}">/v1/catalog/schema/</a>` })}</li>
+			<li>${tWithElements("static.api.writeAccessItem", "Public catalog reads are anonymous. On official Toolhub, $1 adds a tool with Wikimedia OAuth.", { html: code("POST https://toolhub.wikimedia.org/api/tools/") })}</li>
 		</ul>`
 	}),
 	"rules-of-engagement": () => ({
@@ -791,14 +791,16 @@ export async function viewApiDocs() {
 		import("../lib/core/toolinfo-docs.js")
 	]);
 	const root = await apiGet("/").catch(() => ({}));
-	const endpoints = Object.keys(root).sort();
+	const endpoints = Object.keys(root)
+		.filter((path) => path.startsWith("/v1/catalog/"))
+		.sort();
 	const endpointCards = endpoints
 		.map((ep) => {
-			const href = `/api/${ep}/`;
+			const href = ep;
 			return `<a class="linkcard" href="${esc(href)}" target="_blank" rel="${EXTERNAL_REL}">
 			<span class="linkcard__icon" aria-hidden="true">${icon("code")}</span>
 			<span class="linkcard__body"><span class="linkcard__title"><code>GET ${esc(href)}</code> ${icon("external")}</span>
-			<span class="linkcard__desc">${t("static.apiDocs.endpointCardDesc", "Open the live JSON response through this app's read-only proxy.")}</span></span></a>`;
+			<span class="linkcard__desc">${t("static.apiDocs.endpointCardDesc", "Open the JSON response from the local catalog.")}</span></span></a>`;
 		})
 		.join("");
 	return {
@@ -809,11 +811,11 @@ export async function viewApiDocs() {
 			<p class="page__intro">${tWithElements("static.apiDocs.intro", "Toolhub is API-first. Evolved serves public reads from its local $1 replica and sends authenticated writes through its official-first lifecycle after Toolhub OAuth sign-in.", { html: code("/v1/catalog/*") })}</p>
 			<div class="linkgrid">
 				${linkCard(icon("code"), t("static.apiDocs.interactiveDocs", "Interactive API docs"), t("static.apiDocs.interactiveDocsDesc", "Open the canonical Toolhub API documentation."), "https://toolhub.wikimedia.org/api-docs")}
-				${proxyCard(icon("code"), t("static.apiDocs.openApiSchema", "OpenAPI schema"), t("static.apiDocs.openApiSchemaDesc", "Machine-readable schema served at GET /api/schema/."), "/api/schema/")}
-				${proxyCard(icon("tools"), t("static.apiDocs.codegenInput", "Code generation input"), t("static.apiDocs.codegenInputDesc", "Use /api/schema/ with OpenAPI Generator, Swagger Codegen, or your language's SDK tooling."), "/api/schema/")}
+				${proxyCard(icon("code"), t("static.apiDocs.openApiSchema", "OpenAPI schema"), t("static.apiDocs.openApiSchemaDesc", "Machine-readable schema for the Evolved catalog."), "/v1/catalog/schema/")}
+				${proxyCard(icon("tools"), t("static.apiDocs.codegenInput", "Code generation input"), t("static.apiDocs.codegenInputDesc", "Generate a client for the Evolved catalog with OpenAPI Generator or your language’s SDK tools."), "/v1/catalog/schema/")}
 				${linkCard(icon("code"), t("static.apiDocs.toolinfoSchema", "toolinfo JSON Schema"), t("static.apiDocs.toolinfoSchemaDesc", "Open the official 1.2.2 schema source used for crawled toolinfo.json files."), TOOLINFO_SCHEMA_URL)}
 				${linkCard(icon("tools"), t("static.apiDocs.toolinfoFieldReference", "Toolinfo field reference"), t("static.apiDocs.toolinfoFieldReferenceDesc", "Read the field meanings, core versus annotation boundary, and controlled values."), TOOLINFO_DATA_MODEL_URL)}
-				${proxyCard(icon("globe"), t("static.apiDocs.apiRoot", "API root"), t("static.apiDocs.apiRootDesc", "Browse the proxied endpoint index used by this prototype."), "/api/")}
+				${proxyCard(icon("globe"), t("static.apiDocs.apiRoot", "API root"), t("static.apiDocs.apiRootDesc", "Browse the local endpoints available for public reads."), "/v1/catalog/")}
 				${linkCard(icon("tools"), t("static.apiDocs.mcpServer", "MCP server"), t("static.apiDocs.mcpServerDesc", "Connect an AI assistant to four local, read-only catalog discovery tools and a prior-art review prompt."), "/mcp-server", true)}
 			</div>
 			${renderApiExplorer()}
@@ -826,18 +828,18 @@ export async function viewApiDocs() {
 			</div>
 			<h2 class="contribute__h2">${t("static.apiDocs.schemaHeading", "OpenAPI schema for code generation")}</h2>
 			<div class="prose">
-				<p>${tWithElements("static.apiDocs.schemaBody", "$1 returns Toolhub's OpenAPI document. Use the live $2 URL when generating a production client, or this prototype's proxied $3 when you want to inspect the same document without leaving this site.", { html: code("GET /api/schema/") }, { html: code("https://toolhub.wikimedia.org/api/schema/") }, { html: code("/api/schema/") })}</p>
-				<pre tabindex="0" aria-label="${t("static.apiDocs.generatorCommandLabel", "OpenAPI Generator command")}"><code>openapi-generator-cli generate -i https://toolhub.wikimedia.org/api/schema/ -g python -o toolhub-client</code></pre>
+				<p>${tWithElements("static.apiDocs.schemaBody", "$1 describes Evolved’s public catalog reads. Use $2 for clients targeting official Toolhub.", { html: code("GET /v1/catalog/schema/") }, { html: ext("https://toolhub.wikimedia.org/api/schema/", "toolhub.wikimedia.org/api/schema/") })}</p>
+				<pre tabindex="0" aria-label="${t("static.apiDocs.generatorCommandLabel", "OpenAPI Generator command")}"><code>openapi-generator-cli generate -i https://toolhub-evolved.toolforge.org/v1/catalog/schema/ -g python -o toolhub-client</code></pre>
 			</div>
 			<h2 class="contribute__h2">${t("static.apiDocs.readOnlyBoundary", "Read-only boundary")}</h2>
-			<p class="page__intro">${tWithElements("static.apiDocs.readOnlyBoundaryBody", "Public $1 requests are local-replica reads. The legacy proxy is cache-only; authenticated writes use Evolved's CSRF-protected backend bridge so official OAuth tokens stay server-side.", { html: code("GET") })}</p>
+			<p class="page__intro">${tWithElements("static.apiDocs.readOnlyBoundaryBody", "Public $1 requests are local-replica reads. Authenticated writes use Evolved’s CSRF-protected backend bridge so official OAuth tokens stay server-side.", { html: code("GET") })}</p>
 			<h2 class="contribute__h2">${t("static.apiDocs.revisionDiffHeading", "Revision diffs and JSON Patch operations")}</h2>
 			<div class="prose">
-				<p>${tWithElements("static.apiDocs.revisionDiffBody", "Tool and list history endpoints expose revision rows, and their $1 subresources return what older tickets may call $2 operations. In the live Toolhub OpenAPI schema these are standard RFC 6902 $3 operations.", { html: code("diff") }, { html: code("jsondiff") }, { html: code("application/json-patch+json") })}</p>
+				<p>${tWithElements("static.apiDocs.revisionDiffBody", "Official Toolhub’s tool and list history endpoints expose revision rows. Their $1 subresources return RFC 6902 $3 operations, sometimes called $2 operations in older tickets.", { html: code("diff") }, { html: code("jsondiff") }, { html: code("application/json-patch+json") })}</p>
 				<ul>
-					<li>${tWithElements("static.apiDocs.toolRevisionsItem", "$1 lists tool revisions.", { html: code("GET /api/tools/{name}/revisions/") })}</li>
-					<li>${tWithElements("static.apiDocs.toolRevisionDiffItem", "$1 compares two tool revisions.", { html: code("GET /api/tools/{name}/revisions/{id}/diff/{other_id}/") })}</li>
-					<li>${tWithElements("static.apiDocs.listRevisionDiffItem", "$1 does the same for lists.", { html: code("GET /api/lists/{id}/revisions/{revision_id}/diff/{other_id}/") })}</li>
+					<li>${tWithElements("static.apiDocs.toolRevisionsItem", "$1 lists tool revisions.", { html: code("GET https://toolhub.wikimedia.org/api/tools/{name}/revisions/") })}</li>
+					<li>${tWithElements("static.apiDocs.toolRevisionDiffItem", "$1 compares two tool revisions.", { html: code("GET https://toolhub.wikimedia.org/api/tools/{name}/revisions/{id}/diff/{other_id}/") })}</li>
+					<li>${tWithElements("static.apiDocs.listRevisionDiffItem", "$1 does the same for lists.", { html: code("GET https://toolhub.wikimedia.org/api/lists/{id}/revisions/{revision_id}/diff/{other_id}/") })}</li>
 				</ul>
 				<p>${tWithElements("static.apiDocs.diffResponseBody", "A diff response contains $1, $2, and $3. Apply the operations to $1 to obtain $3; the URL order decides the direction of the comparison.", { html: code("original") }, { html: code("operations") }, { html: code("result") })}</p>
 				<pre tabindex="0" aria-label="${t("static.apiDocs.revisionDiffExampleLabel", "Revision diff JSON Patch example")}"><code>${esc(REVISION_DIFF_EXAMPLE_JSON)}</code></pre>
@@ -845,13 +847,10 @@ export async function viewApiDocs() {
 			</div>
 			<h2 class="contribute__h2">${t("static.apiDocs.endpointExamples", "Small endpoint examples")}</h2>
 			<ul class="page__intro">
-				<li><strong>${t("static.apiDocs.exampleSearchTools", "Search tools")}</strong><br><code>GET /api/search/tools/?q=wikidata&amp;page_size=5</code></li>
-				<li><strong>${t("static.apiDocs.exampleReadOneTool", "Read one tool")}</strong><br><code>GET /api/tools/{name}/</code></li>
-				<li><strong>${t("static.apiDocs.exampleToolRevisionDiff", "Tool revision diff")}</strong><br><code>GET /api/tools/{name}/revisions/{id}/diff/{other_id}/</code></li>
-				<li><strong>${t("static.apiDocs.exampleFeaturedLists", "Featured lists")}</strong><br><code>GET /api/lists/?featured=true&amp;page_size=6</code></li>
-				<li><strong>${t("static.apiDocs.exampleRecentChanges", "Recent changes")}</strong><br><code>GET /api/recent/?page_size=10</code></li>
-				<li><strong>${t("static.apiDocs.exampleCrawlerRuns", "Crawler runs")}</strong><br><code>GET /api/crawler/runs/?page_size=5</code></li>
-				<li><strong>${t("static.apiDocs.exampleAuditLog", "Audit log")}</strong><br><code>GET /api/auditlogs/?page_size=5</code></li>
+				<li><strong>${t("static.apiDocs.exampleSearchTools", "Search tools")}</strong><br><code>GET /v1/catalog/search/tools/?q=wikidata&amp;page_size=5</code></li>
+				<li><strong>${t("static.apiDocs.exampleReadOneTool", "Read one tool")}</strong><br><code>GET /v1/catalog/tools/{name}/</code></li>
+				<li><strong>${t("static.apiDocs.exampleFeaturedLists", "Featured lists")}</strong><br><code>GET /v1/catalog/lists/?featured=true&amp;page_size=6</code></li>
+				<li><strong>${t("static.apiDocs.exampleRecentChanges", "Recent changes")}</strong><br><code>GET /v1/catalog/recent/?page_size=10</code></li>
 			</ul>
 			<h2 class="contribute__h2">${t("static.apiDocs.communityDirectory", "Community directory API")}</h2>
 			<div class="prose">
@@ -874,7 +873,7 @@ export async function viewApiDocs() {
 					<li>${tWithElements("static.apiDocs.accountLinkVerifyEndpoint", "$1 verifies an OpenSSH SSHSIG against current LDAP public keys, consumes the challenge, and rebuilds every Toolforge membership relationship for that account.", { html: code("POST /v1/me/account-links/toolforge/verify/") })}</li>
 				</ul>
 			</div>
-			<h2 class="contribute__h2">${t("static.apiDocs.liveProxyEndpoints", "Live proxy endpoints")}</h2>
+			<h2 class="contribute__h2">${t("static.apiDocs.liveProxyEndpoints", "Catalog endpoint index")}</h2>
 			<div class="linkgrid">${endpointCards || `<p class="empty">${t("static.apiDocs.endpointIndexUnavailable", "The local endpoint index is unavailable.")}</p>`}</div>
 		</div>`,
 		mount: () => mountApiExplorer()

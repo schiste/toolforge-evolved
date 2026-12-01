@@ -9,8 +9,8 @@ import pytest
 from flask import Flask
 
 import backend
-from backend import db, security, v1_facets
-from backend.models import CanonicalToolCache, CatalogFacetValue, SourceAnalysisReport, User, utcnow
+from backend import catalog_projection, db, security, v1_facets
+from backend.models import CanonicalToolCache, CatalogFacetValue, CatalogToolProjection, SourceAnalysisReport, User, utcnow
 from backend.sync import REVIEW_APPROVED
 
 
@@ -491,6 +491,67 @@ def test_malformed_skill_manifest_is_not_served(client):
     assert [skill["frontmatter"]["name"] for skill in result["skills"]] == ["summarize"]
 
 
+def test_mcp_search_guidance_is_in_the_first_200_characters(client):
+    tools = _rpc(client, "tools/list").get_json()["result"]["tools"]
+    search = next(tool for tool in tools if tool["name"] == "search_tools")
+    guidance = search["description"][:200]
+    assert "Any word can match" in guidance
+    assert "matching every word rank first" in guidance
+    assert "Title matches outrank" in guidance
+    assert "2-3 distinctive words" in guidance
+    assert "judge the first page" in guidance
+    assert "Quotation marks still use word matching" in search["inputSchema"]["properties"]["query"]["description"]
+
+
+def test_mcp_keyword_projection_fills_gaps_and_exposes_a_rare_exact_value(client):
+    examples = [
+        ("toolforge-mcp", "Wikimedia MCP Server", []),
+        ("toolforge-wikivoyage-mcp", "An mcp server for Wikivoyage", []),
+        ("existing-keywords", "Another MCP server", ["existing"]),
+        ("mcp-client", "MCP client", []),
+    ]
+    with db.session_scope() as s:
+        for name, title, keywords in examples:
+            s.add(
+                CanonicalToolCache(
+                    tool_name=name,
+                    record={"name": name, "title": title, "keywords": keywords},
+                    expires_at=utcnow() + timedelta(hours=1),
+                    stale_until=utcnow() + timedelta(hours=2),
+                )
+            )
+        # Fill the default page with common values so a caller must use an exact lookup.
+        for i in range(100):
+            for name, _, _ in examples:
+                _facet(s, f"unrelated-{name}", "keywords", f"common-{i:03d}", f"Common {i}", 10000)
+    names = [name for name, _, _ in examples]
+    assert catalog_projection.refresh_tool_names(names)["errors"] == 0
+
+    result = _call_tool(client, "facet_tools", {"keyword": ["MCP"]})["result"]["structuredContent"]
+    assert result["total"] == 2
+    assert {tool["name"] for tool in result["tools"]} == {"toolforge-mcp", "toolforge-wikivoyage-mcp"}
+    for tool in result["tools"]:
+        assert tool["keywords"] == []  # canonical record stays untouched
+        assert tool["matched"][0]["value"] == "mcp"
+        projection = catalog_projection.projection_payload(tool["name"])
+        assert projection["provenance"]["keywords"][0]["source"] == catalog_projection.SOURCE_TITLE_KEYWORD
+
+    default = _call_tool(client, "list_facet_values", {"type": "keyword"})["result"]["structuredContent"]
+    assert all(row["value"] != "mcp" for row in default["values"])
+    exact = _call_tool(client, "list_facet_values", {"type": "keyword", "value": " MCP "})["result"]["structuredContent"]
+    assert exact["values"] == [{"value": "mcp", "toolCount": 2}]
+    assert exact["totalValues"] == 1
+    absent = _call_tool(client, "list_facet_values", {"type": "keyword", "value": "missing"})["result"]["structuredContent"]
+    assert absent["values"] == []
+    assert absent["totalValues"] == 0
+
+    with db.session_scope() as s:
+        s.get(CatalogToolProjection, "existing-keywords").projection_version = 9
+    previous = catalog_projection.projection_payload("existing-keywords")
+    assert previous["record"]["keywords"] == ["existing"]
+    assert previous["projectionVersion"] == 9
+
+
 def test_search_tools_call(client):
     with db.session_scope() as s:
         _seed(s)
@@ -644,6 +705,14 @@ def test_tool_argument_edge_cases_error_or_fall_back(client):
     assert blank_query["isError"] is True
     blank_name = _call_tool(client, "get_tool", {"name": "   "})["result"]
     assert blank_name["isError"] is True
+
+
+@pytest.mark.parametrize("value", [None, "   "])
+def test_exact_facet_lookup_rejects_invalid_values(client, value):
+    result = _call_tool(client, "list_facet_values", {"type": "keyword", "value": value})["result"]
+
+    assert result["isError"] is True
+    assert "value must be a non-empty string" in result["content"][0]["text"]
 
 
 def test_facet_tools_unknown_value_matches_nothing(client):
