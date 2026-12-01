@@ -23,6 +23,7 @@ description: Use after repo-onboarding or Explore when moving from orientation i
 - Run the fastest relevant test command first.
 - Check likely entrypoints and impacted callers before finishing.
 - Re-run lint/build only after the focused validation passes.
+- Before broker verification, run `npx --yes cspell@10.0.1 --no-progress` with the changed `proxy/**/*.py` paths as arguments. Ruff does not check spelling.
 - Document any override-based maintainer note that affected the change plan.
 
 ## Useful Commands
