@@ -65,16 +65,24 @@ function toolTable() {
 			[
 				code("search_tools(query, limit=10)"),
 				esc(
-					t("mcpServer.searchTools", "Text search over the latest complete local Toolhub catalog generation.")
+					t(
+						"mcpServer.searchTools",
+						"Any word can match. Use 2-3 distinctive words and review the first page."
+					)
 				)
 			],
 			[
 				code("facet_tools(…)"),
-				esc(t("mcpServer.facetTools", "Tools matching declared metadata or detected source-code evidence."))
+				esc(t("mcpServer.facetTools", "Tools matching catalog metadata or detected source-code evidence."))
 			],
 			[
-				code("list_facet_values(type)"),
-				esc(t("mcpServer.listValues", "Adoption-ranked values for one public facet name."))
+				code("list_facet_values(type, value)"),
+				esc(
+					t(
+						"mcpServer.listValues",
+						"Top values by tool count. Pass an optional value to look up an exact term."
+					)
+				)
 			],
 			[
 				code("get_tool(name)"),

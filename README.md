@@ -81,9 +81,9 @@ claude mcp add --transport http toolhub-discovery https://toolhub-evolved.toolfo
 
 **Tools** — all read-only, no authentication:
 
-- **`search_tools(query, limit=10)`** — relevance-ranked search across the latest complete local Toolhub catalog generation. Keep queries short (2-3 content words).
-- **`facet_tools(...)`** — filter tools by technical signals (`dependency`, `api`, `detected_technology`) or declared catalog metadata (`declared_technology`, `tool_type`, `keyword`, `wiki`, `license`, `ui_language`, `task`, `audience`). Results include adoption counts; legacy `technology` remains an alias for `detected_technology`.
-- **`list_facet_values(type)`** — list distinct values of one facet type, adoption-ranked. Call before `facet_tools` to learn what values exist.
+- **`search_tools(query, limit=10)`** — any word can match. Tools containing every word rank first. Use 2-3 distinctive words and review the first page.
+- **`facet_tools(...)`** — filter tools by technical signals (`dependency`, `api`, `detected_technology`) or catalog metadata (`declared_technology`, `tool_type`, `keyword`, `wiki`, `license`, `ui_language`, `task`, `audience`). Results include tool counts. Legacy `technology` remains an alias for `detected_technology`. Pair facets with text search when metadata may be missing.
+- **`list_facet_values(type, value)`** — list the top 100 values of one facet by tool count. Pass an optional exact `value` to look up a rare term, such as `mcp` for `keyword`.
 - **`get_tool(name)`** — fetch one tool's full canonical Toolhub record by exact name.
 
 **Prompt**:
