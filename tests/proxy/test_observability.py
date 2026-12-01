@@ -135,3 +135,16 @@ def test_an_unknown_request_method_cannot_grow_the_metrics_counter() -> None:
     routes = observability.metrics.snapshot().routes
     assert len(routes) == known + 1
     assert dict(routes)[(observability.OTHER_METHOD, "/", "2xx")] == 200
+
+
+def test_slow_requests_are_counted_by_normalized_method_and_route() -> None:
+    metrics = observability.RequestMetrics()
+    metrics.observe("GET", "/v1/tools/<name>/", 200, 0.5)
+    metrics.observe("GET", "/v1/tools/<name>/", 200, 0.501)
+    metrics.observe("GET", "/v1/tools/<name>/", 503, 1.0)
+    metrics.observe("UNRECOGNIZED", "/livez", 200, 0.01)
+
+    output = observability.render_metrics(metrics.snapshot())
+    assert 'toolhub_http_requests_over_500ms_total{method="GET",route="/v1/tools/<name>/"} 2' in output
+    assert 'toolhub_http_requests_over_500ms_total{method="OTHER",route="/livez"} 0' in output
+    assert 'toolhub_http_request_duration_seconds_bucket{le="0.5"} 2' in output

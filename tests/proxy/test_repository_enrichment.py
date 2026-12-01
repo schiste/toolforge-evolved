@@ -10,8 +10,11 @@ declined to answer must not overwrite one it answered last week.
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.dialects import mysql
+from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
@@ -517,6 +520,39 @@ def test_never_fetched_repositories_go_first():
             )
         )
     assert lane.candidates()[0] == "https://github.com/b/fresh"
+
+
+def test_unscheduled_deadlines_sort_first_with_mariadb_compatible_sql(monkeypatch):
+    seen_due = "https://github.com/x/a-due"
+    seen_unscheduled = "https://github.com/x/z-unscheduled"
+    for url, deadline in ((seen_due, datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)), (seen_unscheduled, None)):
+        _state(url, url.rsplit("/", 1)[-1])
+        with db.session_scope() as session:
+            session.add(RepositoryHostMetadata(url_hash=lane.url_hash(url), repository_url=url, next_attempt_at=deadline))
+
+    execute = Session.execute
+
+    def check_sql(session, statement, *args, **kwargs):
+        sql = str(statement.compile(dialect=mysql.dialect()))
+        assert "NULLS FIRST" not in sql
+        return execute(session, statement, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "execute", check_sql)
+    assert lane.candidates() == [seen_unscheduled, seen_due]
+
+
+def test_toolsdb_candidate_lookup_joins_on_the_indexed_hash(monkeypatch):
+    dialect = mysql.dialect()
+    monkeypatch.setattr(Session, "get_bind", lambda _session: SimpleNamespace(dialect=dialect))
+
+    def check_sql(_session, statement):
+        compiled = statement.compile(dialect=dialect, compile_kwargs={"literal_binds": True})
+        assert "repository_host_metadata.url_hash = sha2(repository_analysis_state.repository_url, 256)" in str(compiled)
+        assert "NULLS FIRST" not in str(compiled)
+        return [(GITHUB_URL, None, None)]
+
+    monkeypatch.setattr(Session, "execute", check_sql)
+    assert lane.candidates() == [GITHUB_URL]
 
 
 def test_the_longest_overdue_repository_comes_first():

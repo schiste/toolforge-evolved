@@ -31,7 +31,7 @@ from http import HTTPStatus
 from typing import Any
 
 import requests
-from sqlalchemy import case, or_, select
+from sqlalchemy import case, func, or_, select
 
 from backend import db, job_runner, outbound, source_hosts
 from backend.models import RepositoryAnalysisState, RepositoryHostMetadata, utcnow
@@ -322,20 +322,20 @@ def candidates(limit: int = DEFAULT_LIMIT) -> list[str]:
     now = utcnow()
     bounded = max(1, int(limit or 1))
     with db.session_scope() as s:
-        # Join on the stored URL so the database can select only the bounded
-        # batch. The previous implementation first materialized every distinct
-        # URL and every matching ORM row, then sorted them in Python; a growing
-        # repository catalog therefore grew this job's peak memory with it.
+        # Use the enrichment table's primary key on ToolsDB so this avoids
+        # comparing each analysis row with every full URL in that table. SQLite
+        # has no built-in SHA-256 function, so local databases use the URL join.
+        if s.get_bind().dialect.name in {"mysql", "mariadb"}:
+            match_repository = RepositoryHostMetadata.url_hash == func.sha2(RepositoryAnalysisState.repository_url, 256)
+        else:
+            match_repository = RepositoryHostMetadata.repository_url == RepositoryAnalysisState.repository_url
         statement = (
             select(
                 RepositoryAnalysisState.repository_url,
                 RepositoryHostMetadata.url_hash,
                 RepositoryHostMetadata.next_attempt_at,
             )
-            .outerjoin(
-                RepositoryHostMetadata,
-                RepositoryHostMetadata.repository_url == RepositoryAnalysisState.repository_url,
-            )
+            .outerjoin(RepositoryHostMetadata, match_repository)
             .where(
                 RepositoryAnalysisState.repository_url != "",
                 or_(
@@ -351,7 +351,9 @@ def candidates(limit: int = DEFAULT_LIMIT) -> list[str]:
             )
             .order_by(
                 case((RepositoryHostMetadata.url_hash.is_(None), 0), else_=1),
-                RepositoryHostMetadata.next_attempt_at.asc().nulls_first(),
+                # MariaDB rejects NULLS FIRST, so sort null deadlines ahead of dates explicitly.
+                RepositoryHostMetadata.next_attempt_at.is_not(None),
+                RepositoryHostMetadata.next_attempt_at,
                 RepositoryAnalysisState.repository_url,
             )
             .limit(bounded)
