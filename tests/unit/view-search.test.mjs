@@ -397,17 +397,15 @@ test("browse skills searches independently, preserves search and pagination, and
 	const result = await search.viewSearch();
 	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/catalog/artifacts/?artifact_type=skill&q=lookup&page=2");
 	assert.equal(h.apiGet.mock.calls.length, 0);
-	document.body.innerHTML = result.html;
-	assert.equal(document.querySelector("h1").textContent, "Browse skills");
-	assert.equal(
-		document.querySelector("li h2 a").getAttribute("href"),
-		"/search?artifact_type=skill&q=lookup&artifact_id=skill%3Aexample%2Flookup"
+	assert.match(result.html, /<h1 class="page__title">Browse skills<\/h1>/);
+	assert.ok(
+		result.html.includes('href="/search?artifact_type=skill&amp;q=lookup&amp;artifact_id=skill%3Aexample%2Flookup"')
 	);
-	assert.equal(document.querySelector("li p").textContent, "Find tools <safely>");
-	assert.equal(document.querySelector('input[name="artifact_type"]').value, "skill");
+	assert.match(result.html, /Find tools &lt;safely&gt;/);
+	assert.match(result.html, /<input type="hidden" name="artifact_type" value="skill">/);
 	assert.deepEqual(
-		[...document.querySelectorAll("nav a")].map((link) => link.getAttribute("href")),
-		["/search?artifact_type=skill&q=lookup", "/search?artifact_type=skill&q=lookup&page=3"]
+		[...result.html.matchAll(/<a class="pager__btn" href="([^"]+)"/g)].map(([, href]) => href),
+		["/search?artifact_type=skill&amp;q=lookup", "/search?artifact_type=skill&amp;q=lookup&amp;page=3"]
 	);
 });
 
@@ -416,14 +414,13 @@ test("skills detail shows the approved snapshot and related tool, then handles w
 	h.backendGetJson.mockResolvedValueOnce(skillArtifact).mockResolvedValueOnce(null);
 	const result = await search.viewSearch();
 	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/catalog/artifacts/skill%3Aexample%2Flookup/");
-	document.body.innerHTML = result.html;
-	assert.equal(document.querySelector("h1").textContent, "lookup");
-	assert.ok(document.querySelector('a[href="/tools/related-tool"]'));
-	assert.ok(document.querySelector('a[href="https://example.test/skills"]'));
-	assert.match(document.body.textContent, /Approved/);
-	assert.match(document.body.textContent, /skill:\/\/example\/lookup\/SKILL.md/);
-	assert.match(document.body.textContent, /a{40}/);
-	assert.match(document.body.textContent, /b{64}/);
+	assert.match(result.html, /<h1 class="page__title" dir="auto">lookup<\/h1>/);
+	assert.ok(result.html.includes('<a href="/tools/related-tool">'));
+	assert.ok(result.html.includes('<a href="https://example.test/skills">'));
+	assert.match(result.html, /Approved/);
+	assert.match(result.html, /skill:\/\/example\/lookup\/SKILL.md/);
+	assert.match(result.html, /a{40}/);
+	assert.match(result.html, /b{64}/);
 	const unavailable = await search.viewSearch();
 	assert.match(unavailable.html, /Skill snapshot unavailable/);
 });

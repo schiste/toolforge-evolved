@@ -787,11 +787,22 @@ test("signed-in home shows only the current account's fresh cached tools", async
 	personalToolsCacheSet("Cached Ada", [rawTool("cached-owned", { title: "Cached listing" })]);
 	const page = await home.viewHome();
 	assert.ok(page.html.includes("skeleton-grid--tool"));
-	document.body.innerHTML = page.html;
+	const searchForm = document.createElement("form");
+	searchForm.dataset.homeSearch = "";
+	const intentForm = document.createElement("form");
+	intentForm.dataset.intentForm = "";
+	const clear = document.createElement("button");
+	clear.dataset.intentClear = "";
+	intentForm.append(clear);
+	const results = document.createElement("div");
+	results.dataset.homeMain = "";
+	const recent = document.createElement("ul");
+	recent.dataset.homeRecent = "";
+	document.body.replaceChildren(searchForm, intentForm, results, recent);
 	page.mount();
-	await vi.waitFor(() => assert.ok(document.querySelector('[data-tool="cached-owned"]')));
-	assert.match(document.body.textContent, /Cached listing/);
-	assert.doesNotMatch(document.body.textContent, /Someone else's tool/);
+	await vi.waitFor(() => assert.ok(results.querySelector('[data-tool="cached-owned"]')));
+	assert.match(results.textContent, /Cached listing/);
+	assert.doesNotMatch(results.textContent, /Someone else's tool/);
 	assert.ok(!h.backendGetJson.mock.calls.some(([path]) => path === "/v1/me/tools/"));
 });
 
