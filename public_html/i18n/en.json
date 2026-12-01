@@ -659,7 +659,7 @@
 	"experiments.diagnosticsWhat": "See whether responses came from cache, upstream, stale data, or background refresh.",
 	"experiments.docsPagesCurrent": "The /api-docs page includes same-origin endpoint forms, formatted JSON output, schema links, and official Toolhub/Wikimedia documentation links.",
 	"experiments.docsPagesName": "API explorer, toolinfo, and project docs",
-	"experiments.docsPagesNeed": "Curated GET /api/... explorer plus static documentation pages",
+	"experiments.docsPagesNeed": "Curated GET /v1/catalog/... explorer plus static documentation pages",
 	"experiments.docsPagesTry": "API explorer",
 	"experiments.docsPagesWhat": "Run curated read-only API requests, inspect responses, copy examples, and read toolinfo/project documentation.",
 	"experiments.docTitle": "Feature status — Toolhub Evolved",
