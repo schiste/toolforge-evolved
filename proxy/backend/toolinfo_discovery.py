@@ -390,12 +390,12 @@ def ensure_pending_for_candidates(candidates: dict[str, dict]) -> dict[str, dict
     return {name: rows.get(name, discovery_payload(None)) for name in tool_names}
 
 
-def _toolhub_detail_for_name(tool_name: str) -> dict | None:
-    try:
-        payload = toolhub.public_api_get(f"/api/tools/{quote(tool_name, safe='')}/")
-    except (toolhub.ToolhubAPIError, requests.RequestException):
-        return None
-    return payload if isinstance(payload, dict) else None
+def _toolhub_detail_for_name(tool_name: str) -> dict:
+    payload = toolhub.public_api_get(f"/api/tools/{quote(tool_name, safe='')}/")
+    if not isinstance(payload, dict):
+        message = "official Toolhub detail must be an object"
+        raise TypeError(message)
+    return payload
 
 
 def _claim_tool_names(limit: int) -> list[str]:
@@ -450,8 +450,8 @@ def _tool_url_from_listing_row(row: dict) -> str:
     if tool_url:
         return tool_url
     tool_name = _clean_tool_name(row.get("name"))
-    detail = _toolhub_detail_for_name(tool_name) if tool_name else None
-    return tool_discovery_candidate_url(detail or {})
+    detail = _toolhub_detail_for_name(tool_name) if tool_name else {}
+    return tool_discovery_candidate_url(detail)
 
 
 def _seed_listing_row(row: dict) -> dict[str, int]:
@@ -461,7 +461,7 @@ def _seed_listing_row(row: dict) -> dict[str, int]:
         return {"seeded": 0, "skipped": 1, "errors": 0}
     try:
         tool_url = _tool_url_from_listing_row(row)
-    except (toolhub.ToolhubAPIError, requests.RequestException):
+    except (toolhub.ToolhubAPIError, requests.RequestException, TypeError):
         return {"seeded": 0, "skipped": 1, "errors": 1}
     with db.session_scope() as s:
         if not tool_url:
@@ -553,8 +553,13 @@ def refresh_known_discoveries(limit: int = 100) -> dict[str, int]:
             ).scalar_one_or_none()
         if existing is not None and existing.expires_at is not None and existing.expires_at > now:
             continue
-        detail = _toolhub_detail_for_name(tool_name)
-        tool_url = tool_discovery_candidate_url(detail or {})
+        try:
+            detail = _toolhub_detail_for_name(tool_name)
+        except (toolhub.ToolhubAPIError, requests.RequestException, TypeError):
+            skipped += 1
+            errors += 1
+            continue
+        tool_url = tool_discovery_candidate_url(detail)
         if not tool_url:
             skipped += 1
             continue

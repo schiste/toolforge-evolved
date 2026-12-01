@@ -626,13 +626,35 @@ def test_seed_from_toolhub_listing_records_no_url_cursor_wrap_and_errors(monkeyp
     assert toolinfo_discovery.seed_from_toolhub_listing(limit=2) == {"seeded": 0, "skipped": 0, "errors": 1}
 
 
-def test_toolhub_detail_for_name_handles_failures_and_non_objects(monkeypatch):
-    monkeypatch.setattr(toolhub, "public_api_get", lambda *_a, **_k: ["not", "a", "dict"])
-    assert toolinfo_discovery._toolhub_detail_for_name("list-payload") is None
-    monkeypatch.setattr(
-        toolhub, "public_api_get", lambda *_a, **_k: (_ for _ in ()).throw(toolhub.ToolhubAPIError(503, {}))
-    )
-    assert toolinfo_discovery._toolhub_detail_for_name("busy") is None
+@pytest.mark.parametrize("error_status", [None, 503])
+def test_failed_detail_does_not_replace_a_discovered_source_with_no_url(monkeypatch, error_status):
+    db.configure("sqlite://")
+    db.init_schema()
+    record = {"name": "existing-tool"}
+    with db.session_scope() as s:
+        s.add(
+            ToolinfoDiscovery(
+                tool_name="existing-tool",
+                tool_url="https://tool.example/start",
+                status="found",
+                toolinfo_url="https://tool.example/toolinfo.json",
+                payload=record,
+            )
+        )
+
+    def public_api_get(path):
+        assert path == "/api/tools/existing-tool/"
+        if error_status is not None:
+            raise toolhub.ToolhubAPIError(error_status, {})
+        return "unexpected response"
+
+    monkeypatch.setattr(toolhub, "public_api_get", public_api_get)
+    assert toolinfo_discovery._seed_listing_row(record) == {"seeded": 0, "skipped": 1, "errors": 1}
+    with db.session_scope() as s:
+        row = s.query(ToolinfoDiscovery).filter_by(tool_name="existing-tool").one()
+        assert row.status == "found"
+        assert row.toolinfo_url == "https://tool.example/toolinfo.json"
+        assert row.payload == record
 
 
 def test_refresh_known_discoveries_seeds_from_author_claims(monkeypatch):
@@ -781,7 +803,8 @@ def test_refresh_known_discoveries_stops_claim_seeding_at_limit(monkeypatch):
     assert toolinfo_discovery.refresh_known_discoveries(limit=1)["refreshed"] == 1
 
 
-def test_refresh_known_discoveries_handles_stale_rows_and_missing_urls(monkeypatch):
+@pytest.mark.parametrize("detail_fails", [False, True])
+def test_refresh_known_discoveries_handles_stale_rows_and_missing_urls(monkeypatch, detail_fails):
     db.configure("sqlite://")
     db.init_schema()
     with db.session_scope() as s:
@@ -806,7 +829,14 @@ def test_refresh_known_discoveries_handles_stale_rows_and_missing_urls(monkeypat
     monkeypatch.setattr(
         toolinfo_discovery, "seed_from_toolhub_listing", lambda limit=100: {"seeded": 0, "skipped": 0, "errors": 0}
     )
-    monkeypatch.setattr(toolinfo_discovery, "_toolhub_detail_for_name", lambda _name: {"name": "no-url-tool"})
+
+    def public_api_get(path):
+        assert path == "/api/tools/no-url-tool/"
+        if detail_fails:
+            raise toolhub.ToolhubAPIError(503, {})
+        return {"name": "no-url-tool"}
+
+    monkeypatch.setattr(toolhub, "public_api_get", public_api_get)
     monkeypatch.setattr(
         toolinfo_discovery,
         "discover_toolinfo_url",
@@ -821,7 +851,7 @@ def test_refresh_known_discoveries_handles_stale_rows_and_missing_urls(monkeypat
 
     summary = toolinfo_discovery.refresh_known_discoveries()
 
-    assert summary == {"refreshed": 1, "seeded": 0, "found": 0, "missing": 1, "errors": 0, "skipped": 1}
+    assert summary == {"refreshed": 1, "seeded": 0, "found": 0, "missing": 1, "errors": int(detail_fails), "skipped": 1}
     with db.session_scope() as s:
         row = s.query(ToolinfoDiscovery).filter_by(tool_name="missing-tool").one()
         assert row.status == "not_found"
