@@ -24,6 +24,7 @@ description: Use after repo-onboarding or Explore when moving from orientation i
 - Check likely entrypoints and impacted callers before finishing.
 - Re-run lint/build only after the focused validation passes.
 - Document any override-based maintainer note that affected the change plan.
+- For copy-truncate log rotation, inject a copy failure and verify the live log and prior archives survive. Append to the live log during a failed compression, then verify the append survives and a retry archives the owner-only pending snapshot.
 
 ## Useful Commands
 
