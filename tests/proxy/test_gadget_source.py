@@ -44,9 +44,7 @@ def _bodies(mapping):
 def test_a_gadgets_pages_are_read_and_kept(monkeypatch):
     with db.session_scope() as s:
         s.add(_gadget())
-    monkeypatch.setattr(
-        gadget_source, "_body_for", _bodies({"MediaWiki:Gadget-HotCat.js": "var hotcat = 1;"})
-    )
+    monkeypatch.setattr(gadget_source, "_body_for", _bodies({"MediaWiki:Gadget-HotCat.js": "var hotcat = 1;"}))
 
     summary = gadget_source.refresh(limit=10)
 
@@ -137,20 +135,26 @@ def test_titles_carry_the_gadget_namespace():
 
 
 def _payload(pages):
-    return {"query": {"pages": [
-        {"title": title, "revisions": [{"revid": 1, "timestamp": "2026-01-01T00:00:00Z", "slots": {
-            "main": {"content": content}}}]}
-        for title, content in pages.items()
-    ]}}
+    return {
+        "query": {
+            "pages": [
+                {
+                    "title": title,
+                    "revisions": [
+                        {"revid": 1, "timestamp": "2026-01-01T00:00:00Z", "slots": {"main": {"content": content}}}
+                    ],
+                }
+                for title, content in pages.items()
+            ]
+        }
+    }
 
 
 def test_a_wiki_refusing_the_query_is_a_failure_not_an_empty_gadget(monkeypatch):
     """The Action API reports errors with HTTP 200 and an error object, so a
     caller checking only the status stores a lagged wiki as a gadget with no
     code -- and empty is indistinguishable from never read."""
-    monkeypatch.setattr(
-        gadget_source.outbound, "fetch_bounded", lambda *a, **k: b'{"error": {"code": "maxlag"}}'
-    )
+    monkeypatch.setattr(gadget_source.outbound, "fetch_bounded", lambda *a, **k: b'{"error": {"code": "maxlag"}}')
 
     with pytest.raises(gadget_source.GadgetSourceError, match="maxlag"):
         gadget_source._query(None, "https://en.wikipedia.org/w/api.php")
@@ -191,6 +195,7 @@ def test_a_page_the_wiki_does_not_have_is_left_out_rather_than_blank(monkeypatch
 
 def test_a_gadget_naming_no_pages_is_not_asked_about(monkeypatch):
     """No titles means no request at all, rather than a query for nothing."""
+
     def _explode(*_a, **_k):
         raise AssertionError("asked the wiki about a gadget with no pages")
 
@@ -319,7 +324,27 @@ def test_what_an_earlier_chunk_stored_survives_a_later_one_failing(monkeypatch):
         gadget_source.refresh(limit=wanted)
 
     with db.session_scope() as session:
-        stored = session.execute(
-            select(func.count()).select_from(WikiGadget).where(WikiGadget.body != "")
-        ).scalar()
+        stored = session.execute(select(func.count()).select_from(WikiGadget).where(WikiGadget.body != "")).scalar()
     assert stored >= gadget_source.COMMIT_CHUNK, "the first chunk's work was rolled back"
+
+
+def test_initial_source_batch_only_loads_primary_keys():
+    from sqlalchemy import event
+
+    statements = []
+
+    def observe(_conn, _cursor, statement, _params, _context, _many):
+        statements.append(statement)
+
+    with db.session_scope() as session:
+        gadget = _gadget(body="stored body", body_fingerprint="prior")
+        session.add(gadget)
+        session.flush()
+        engine = session.get_bind()
+        event.listen(engine, "before_cursor_execute", observe)
+        try:
+            assert gadget_source._stale_ids(session, 1) == [gadget.id]
+        finally:
+            event.remove(engine, "before_cursor_execute", observe)
+    projection = statements[0].lower().split("from", 1)[0].strip()
+    assert projection == "select wiki_gadgets.id"
