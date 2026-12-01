@@ -16,6 +16,7 @@ import { button } from "../lib/atoms/button.js";
 import { FACET_GROUPS, renderFacetGroup } from "../lib/molecules/facet-group.js";
 import { renderPager } from "../lib/molecules/pager.js";
 import { toolCard } from "../lib/organisms/tool-card.js";
+import { skillsCatalogHref, viewSkillsCatalog } from "./skills.js";
 
 /*
  * Every box in the Status group reads the same way: ticked means "include these
@@ -146,6 +147,7 @@ function localStrip(candidates, live) {
 export async function viewSearch() {
 	// Stryker disable next-line StringLiteral: when location.search is empty the fallback feeds URLSearchParams; "" yields no params and any sentinel yields a single unread key, so reads (q, page, *__term, …) are unaffected — equivalent.
 	const usp = new URLSearchParams(location.search || "");
+	if (usp.get("artifact_type") === "skill") return viewSkillsCatalog(usp);
 	const q = usp.get("q") || "";
 	// Stryker disable next-line StringLiteral: when the page param is absent the fallback is parsed; "" and any sentinel both yield NaN (→ page 1) — equivalent.
 	const page = Math.max(1, Number.parseInt(usp.get("page") ?? "", 10) || 1);
@@ -278,6 +280,7 @@ export async function viewSearch() {
 	const html = `
 	<div class="container page">
 		<h1 class="page__title">${t("search.browseTools", "Browse tools")}</h1>
+		<p><a href="${esc(skillsCatalogHref({ q }))}">${t("search.browseSkills", "Browse skills")}</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="${t("search.filters", "Filters")}">
 				<form data-facet-q role="search">

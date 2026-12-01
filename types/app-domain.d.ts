@@ -90,6 +90,30 @@ type ToolStatus =
 	| { level: "grey"; label: "Archived" }
 	| { level: "red"; label: "Deprecated" };
 
+/** An approved public Agent Skill snapshot and its catalog relationships. */
+interface CatalogSkillArtifact {
+	name: string;
+	description: string;
+	tool_names: string[];
+	evolved: {
+		artifact_type: "skill";
+		artifact_id: string;
+		source: { id: string; repository: string };
+		revision: string;
+		content_sha256: string;
+		visibility: "public";
+		review_status: "approved";
+		analysis: Record<string, unknown>;
+		skill: {
+			root: string;
+			entrypoint: string;
+			frontmatter: Record<string, unknown>;
+			resources: Array<{ uri: string; size: number; digest: string }>;
+		};
+		mcp: { resource_uri: string; ready: boolean };
+	};
+}
+
 /** A normalized tool record — the shape every view/component consumes. */
 interface Tool {
 	name: string;
@@ -152,6 +176,7 @@ interface Tool {
 	/** Public canonical fields retained for forward-compatible renderers. */
 	catalogMetadata: Record<string, unknown>;
 	skillMetadata: Record<string, unknown> | Array<Record<string, unknown>> | null;
+	relatedArtifacts?: CatalogSkillArtifact[];
 	evolvedMetadata: Record<string, unknown> | null;
 	catalogProjection?: Record<string, any> | null;
 	cachedIconUrl?: string | null;

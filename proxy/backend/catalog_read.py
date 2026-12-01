@@ -14,12 +14,13 @@ from urllib.parse import urlencode
 
 from sqlalchemy import func, select
 
-from backend import activity_privacy, api_cache, catalog_facets, db, list_revisions, paging
+from backend import activity_privacy, api_cache, catalog_facets, db, list_revisions, paging, skill_snapshots
 from backend.canonical_tools import search_order, search_predicate
 from backend.catalog_facets import STATUS_VALUES, selected_statuses, status_predicate
 from backend.models import CanonicalToolCache, CatalogFacetValue, ToolCatalogSyncState, utcnow
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
     from sqlalchemy.sql import Select
 
 STATE_KEY = "official_catalog"
@@ -27,6 +28,7 @@ MAX_PAGE_SIZE = paging.MAX_PAGE_SIZE
 MAX_PAGE_NUMBER = paging.MAX_PAGE_NUMBER
 DEFAULT_PAGE_SIZE = 20
 FACET_FIELDS = catalog_facets.FACET_FIELDS
+ARTIFACTS_PATH = "/v1/catalog/artifacts/"
 
 
 def _int(value: Any, default: int, *, minimum: int = 1, maximum: int = MAX_PAGE_SIZE) -> int:  # noqa: ANN401
@@ -147,6 +149,26 @@ def _facets_for(session: Any, filtered: Any, params: Any) -> dict[str, Any]:  # 
     return _facet_payload(session, filtered)
 
 
+def _related_artifacts(session: Session, tool_names: list[str]) -> dict[str, list[dict[str, Any]]]:
+    if not tool_names:
+        return {}
+    by_tool: dict[str, list[dict[str, Any]]] = {name: [] for name in tool_names}
+    for artifact in skill_snapshots.public_artifacts(session, tool_names=by_tool.keys()):
+        for name in artifact["tool_names"]:
+            if name in by_tool:
+                by_tool[name].append(artifact)
+    return by_tool
+
+
+def _with_related_artifacts(record: dict[str, Any], related: list[dict[str, Any]]) -> dict[str, Any]:
+    result = dict(record)
+    # This field is reserved for references from the local review store.
+    result.pop("related_artifacts", None)
+    if related:
+        result["related_artifacts"] = related
+    return result
+
+
 def search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask MultiDict or mapping
     """Return a Toolhub-compatible, filtered and paginated local search page."""
     # Bounded because this is a SQL OFFSET over the ordered canonical table, so
@@ -173,9 +195,12 @@ def search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask Multi
         result_column = CanonicalToolCache.card_record if compact else CanonicalToolCache.record
         rows = list(
             session.execute(
-                ordered.with_only_columns(result_column).offset((page - 1) * page_size).limit(page_size)
-            ).scalars()
+                ordered.with_only_columns(CanonicalToolCache.tool_name, result_column)
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
         )
+        related = _related_artifacts(session, [name for name, _ in rows])
         facets = _facets_for(session, filtered, params) if _include_facets(params) else {}
     query = {key: value for key, value in params.items() if key not in {"page", "include_facets", "view"}}
     next_url = None
@@ -188,7 +213,9 @@ def search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask Multi
         "count": total,
         "next": next_url,
         "previous": previous_url,
-        "results": rows,
+        "results": [
+            _with_related_artifacts(record, related[name]) if record is not None else None for name, record in rows
+        ],
         "facets": facets,
         "canonical": True,
         "replica": replica_status(record_count=total) if not _has_catalog_filters(params) else replica_status(),
@@ -206,7 +233,68 @@ def facet_search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask
 def tool_payload(name: str) -> dict[str, Any] | None:
     with db.session_scope() as session:
         row = session.get(CanonicalToolCache, str(name or "").strip())
-        return dict(row.record) if row is not None and isinstance(row.record, dict) else None
+        if row is None or not isinstance(row.record, dict):
+            return None
+        return _with_related_artifacts(row.record, _related_artifacts(session, [row.tool_name])[row.tool_name])
+
+
+def _artifact_fields(artifact: dict[str, Any]) -> dict[str, str]:
+    evolved = artifact["evolved"]
+    frontmatter = evolved["skill"]["frontmatter"]
+    return {
+        "artifact_type": evolved["artifact_type"],
+        "source": evolved["source"]["id"],
+        "license": str(frontmatter.get("license", "")),
+        "compatibility": str(frontmatter.get("compatibility", "")),
+    }
+
+
+def artifact_search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask MultiDict or mapping
+    """Find public typed artifact snapshots independently of canonical Toolhub records."""
+    page = _int(params.get("page"), 1, maximum=MAX_PAGE_NUMBER)
+    page_size = _int(params.get("page_size"), DEFAULT_PAGE_SIZE)
+    query = params.get("q", "").strip()
+    tool = params.get("tool", "").strip()
+    filters = {
+        field: str(value).strip().casefold()
+        for field in ("artifact_type", "source", "license", "compatibility")
+        if (value := params.get(field))
+    }
+    matches = []
+    terms = query.casefold().split()
+    with db.session_scope() as session:
+        for artifact in skill_snapshots.public_artifacts(session, tool_names=[tool] if tool else None):
+            fields = _artifact_fields(artifact)
+            if any(fields[field].casefold() != expected for field, expected in filters.items()):
+                continue
+            frontmatter = artifact["evolved"]["skill"]["frontmatter"]
+            text = " ".join((artifact["name"], artifact["description"], *map(str, frontmatter.values()))).casefold()
+            if all(term in text for term in terms):
+                matches.append(artifact)
+    matches.sort(key=lambda artifact: (artifact["name"].casefold(), artifact["evolved"]["artifact_id"]))
+    start = (page - 1) * page_size
+    end = start + page_size
+    link_params = {**filters, "q": query, "tool": tool, "page_size": page_size}
+    link_query = urlencode({key: value for key, value in link_params.items() if value})
+    return {
+        "count": len(matches),
+        "next": f"{ARTIFACTS_PATH}?{link_query}&page={page + 1}" if end < len(matches) else None,
+        "previous": f"{ARTIFACTS_PATH}?{link_query}&page={page - 1}" if page > 1 else None,
+        "results": matches[start:end],
+    }
+
+
+def artifact_payload(artifact_id: str) -> dict[str, Any] | None:
+    """Resolve one public artifact by exact identity, without fetching its source."""
+    with db.session_scope() as session:
+        return next(
+            (
+                artifact
+                for artifact in skill_snapshots.public_artifacts(session)
+                if artifact["evolved"]["artifact_id"] == artifact_id
+            ),
+            None,
+        )
 
 
 def home_payload() -> dict[str, Any]:

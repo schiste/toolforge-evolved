@@ -629,6 +629,19 @@ test("viewTool minimal (signed out, sparse fields, no related, no ego)", async (
 	assert.ok(!r.html.includes("Usage <span"));
 });
 
+test("viewTool links approved skill relationships to their catalog details", async () => {
+	h.getTool.mockResolvedValue(
+		toolFixture("minimal", {
+			relatedArtifacts: [{ name: "Find <tools>", evolved: { artifact_id: "skill:example/find-tools" } }]
+		})
+	);
+	const result = await tool.viewTool("minimal");
+	document.body.innerHTML = result.html;
+	const link = document.querySelector('[aria-labelledby="related-skills-title"] a');
+	assert.equal(link.textContent, "Find <tools>");
+	assert.equal(link.getAttribute("href"), "/search?artifact_type=skill&artifact_id=skill%3Aexample%2Ffind-tools");
+});
+
 test("viewTool renders per-field lang attributes from Toolhub language metadata", async () => {
 	h.nearestNeighbors.mockReturnValue([
 		{ tool: toolFixture("rel-fr", { title: "Voisin", titleLanguage: "fr" }), shared: [] }

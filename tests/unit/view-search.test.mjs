@@ -50,6 +50,7 @@ const S = {
 	default: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
+		<p><a href="/search?artifact_type=skill">Browse skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
@@ -140,6 +141,7 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 	empty: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
+		<p><a href="/search?artifact_type=skill">Browse skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
@@ -168,6 +170,7 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 	status: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
+		<p><a href="/search?artifact_type=skill">Browse skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
@@ -258,6 +261,7 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 	status_none: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
+		<p><a href="/search?artifact_type=skill">Browse skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
@@ -369,6 +373,69 @@ test("search default (no query, populated results)", async () => {
 	expect("default", r.html);
 });
 
+const skillArtifact = {
+	name: "lookup",
+	description: "Find tools <safely>",
+	tool_names: ["related-tool"],
+	evolved: {
+		artifact_id: "skill:example/lookup",
+		source: { id: "example", repository: "https://example.test/skills" },
+		revision: "a".repeat(40),
+		content_sha256: "b".repeat(64),
+		skill: {
+			root: "skills/lookup",
+			frontmatter: { license: "MIT", compatibility: "MCP" },
+			resources: [{ uri: "skill://example/lookup/SKILL.md" }]
+		},
+		mcp: { resource_uri: "skill://example/lookup/SKILL.md" }
+	}
+};
+
+test("browse skills searches independently, preserves search and pagination, and links to the stable ID", async () => {
+	setUrl("artifact_type=skill&q=lookup&page=2");
+	h.backendGetJson.mockResolvedValue({ count: 60, next: "next", previous: "previous", results: [skillArtifact] });
+	const result = await search.viewSearch();
+	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/catalog/artifacts/?artifact_type=skill&q=lookup&page=2");
+	assert.equal(h.apiGet.mock.calls.length, 0);
+	document.body.innerHTML = result.html;
+	assert.equal(document.querySelector("h1").textContent, "Browse skills");
+	assert.equal(
+		document.querySelector("li h2 a").getAttribute("href"),
+		"/search?artifact_type=skill&q=lookup&artifact_id=skill%3Aexample%2Flookup"
+	);
+	assert.equal(document.querySelector("li p").textContent, "Find tools <safely>");
+	assert.equal(document.querySelector('input[name="artifact_type"]').value, "skill");
+	assert.deepEqual(
+		[...document.querySelectorAll("nav a")].map((link) => link.getAttribute("href")),
+		["/search?artifact_type=skill&q=lookup", "/search?artifact_type=skill&q=lookup&page=3"]
+	);
+});
+
+test("skills detail shows the approved snapshot and related tool, then handles withdrawal", async () => {
+	setUrl("artifact_type=skill&artifact_id=skill%3Aexample%2Flookup");
+	h.backendGetJson.mockResolvedValueOnce(skillArtifact).mockResolvedValueOnce(null);
+	const result = await search.viewSearch();
+	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/catalog/artifacts/skill%3Aexample%2Flookup/");
+	document.body.innerHTML = result.html;
+	assert.equal(document.querySelector("h1").textContent, "lookup");
+	assert.ok(document.querySelector('a[href="/tools/related-tool"]'));
+	assert.ok(document.querySelector('a[href="https://example.test/skills"]'));
+	assert.match(document.body.textContent, /Approved/);
+	assert.match(document.body.textContent, /skill:\/\/example\/lookup\/SKILL.md/);
+	assert.match(document.body.textContent, /a{40}/);
+	assert.match(document.body.textContent, /b{64}/);
+	const unavailable = await search.viewSearch();
+	assert.match(unavailable.html, /Skill snapshot unavailable/);
+});
+
+test("skills browse distinguishes an empty catalog from a failed read", async () => {
+	setUrl("artifact_type=skill");
+	h.backendGetJson.mockResolvedValueOnce({ count: 0, results: [] }).mockResolvedValueOnce(null);
+	const empty = await search.viewSearch();
+	assert.match(empty.html, /No skills match this search/);
+	await assert.rejects(search.viewSearch(), /Could not load the skills catalog/);
+});
+
 test("search ignores removed popularity sort and renders normal cards", async () => {
 	setUrl("q=maps&sort=views&page=2&page_size=13");
 	h.apiGet.mockResolvedValue({
@@ -381,6 +448,7 @@ test("search ignores removed popularity sort and renders normal cards", async ()
 	});
 	const r = await search.viewSearch();
 	assert.equal(r.title, "“maps” — Toolhub");
+	assert.match(r.html, /href="\/search\?artifact_type=skill&amp;q=maps">Browse skills/);
 	assert.ok(r.html.includes('<option value="relevance">Most relevant</option>'));
 	assert.ok(!r.html.includes('<option value="views">Popular this week</option>'));
 	assert.ok(!r.html.includes("views experimental"));

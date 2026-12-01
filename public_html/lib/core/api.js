@@ -339,7 +339,7 @@ export class ApiError extends Error {
 /**
  * @param {string} url
  * @param {number} [attempts]
- * @returns {Promise<{ data: any, serverCache: string }>}
+ * @returns {Promise<{ data: any, serverCache: string, noStore: boolean }>}
  */
 async function fetchJson(url, attempts = API_RETRIES) {
 	let lastError;
@@ -367,7 +367,11 @@ async function fetchJson(url, attempts = API_RETRIES) {
 		}
 		if (res.ok) {
 			try {
-				return { data: await res.json(), serverCache: responseHeader(res, SERVER_CACHE_HEADER) };
+				return {
+					data: await res.json(),
+					serverCache: responseHeader(res, SERVER_CACHE_HEADER),
+					noStore: /(?:^|[,\s])no-store\b/i.test(responseHeader(res, "Cache-Control"))
+				};
 			} catch (error) {
 				discardResponseBody(res);
 				throw error;
@@ -387,7 +391,13 @@ function apiFetch(url, options = {}) {
 	if (apiInflight.has(url)) return apiInflight.get(url);
 	if (options.background) emitApiCacheRefresh(url, "start");
 	const p = fetchJson(url)
-		.then(({ data, serverCache }) => {
+		.then(({ data, serverCache, noStore }) => {
+			if (noStore) {
+				apiCache.delete(url);
+				persistApiCache();
+				if (options.background) emitApiCacheRefresh(url, "success");
+				return data;
+			}
 			const serverStale = serverCache === SERVER_STALE_CACHE;
 			const policy = apiCachePolicy(url);
 			const ts = serverStale ? Date.now() - policy.freshMs : Date.now();
@@ -606,6 +616,7 @@ export async function getTool(name) {
 		return normalizeTool({
 			...raw,
 			...projection.record,
+			related_artifacts: raw.related_artifacts,
 			_catalogProjection: projection,
 			_cachedIconUrl: projection.asset?.url || null
 		});
@@ -622,7 +633,7 @@ export async function getTool(name) {
 		}
 		const fallback = await cachedCanonicalTools({ names: [name], limit: 1 }).catch(() => []);
 		if (fallback[0]) {
-			return withProjection(fallback[0].canonicalRecord || fallback[0]);
+			return withProjection({ ...(fallback[0].canonicalRecord || fallback[0]), related_artifacts: undefined });
 		}
 		throw error;
 	}

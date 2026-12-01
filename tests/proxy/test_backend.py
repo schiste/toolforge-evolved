@@ -316,6 +316,8 @@ PUBLIC_V1_ROUTES = {
     "/v1/canonical/tools/": "public canonical Toolhub cache; local DB only and already-public catalog data",
     "/v1/catalog/": "public index of stable local routes",
     "/v1/catalog/schema/": "public read-only OpenAPI contract generated locally",
+    "/v1/catalog/artifacts/": "public approved snapshot metadata, local store only",
+    "/v1/catalog/artifacts/<path:artifact_id>/": "exact public approved snapshot metadata, local store only",
     "/v1/catalog/<path:path>": "public local replica reads with bounded pagination; no network I/O",
     "/v1/catalog/health/": "public replica generation and freshness metadata; local DB only",
     "/v1/catalog/tools/<name>/projection/": "public versioned projection assembled only from local public evidence",

@@ -39,6 +39,7 @@ import { healthScoreChip, maintainerDisclosure } from "../lib/molecules/tool-hea
 import { relationshipTrustMarkup } from "../lib/molecules/relationship-trust.js";
 import { openClaimDrawer } from "../lib/organisms/claim-drawer.js";
 import { setIssueContext } from "../lib/organisms/issue-drawer.js";
+import { skillsCatalogHref } from "./skills.js";
 import { viewNotFound } from "./static.js";
 
 /* Split out of organisms.css; the router preloads it alongside this module. */
@@ -816,6 +817,20 @@ function skillMetadataSection(tool) {
 	</section>`;
 }
 
+/** @param {Tool} tool */
+function relatedSkillsSection(tool) {
+	if (!tool.relatedArtifacts?.length) return "";
+	const items = tool.relatedArtifacts
+		.map(
+			(artifact) =>
+				`<li><a href="${esc(skillsCatalogHref({ id: artifact.evolved.artifact_id }))}" dir="auto">${esc(artifact.name)}</a></li>`
+		)
+		.join("");
+	return `<section class="catalog-evidence" aria-labelledby="related-skills-title">
+		<h2 class="toolpage__h2" id="related-skills-title">${t("tool.relatedSkills", "Related skills")}</h2><ul>${items}</ul>
+	</section>`;
+}
+
 /** @param {Record<string, any> | null} signals */
 function evolvedSignalsPanel(signals) {
 	const thanks = signals?.thanks || {};
@@ -1250,6 +1265,7 @@ export async function viewTool(name) {
 				</div>
 				${catalogProvenancePanel(tool.catalogProjection, evolvedSummary?.health?.sourceHealth?.repository)}
 				${skillMetadataSection(tool)}
+				${relatedSkillsSection(tool)}
 				${catalogMetadataSection(tool)}
 
 				<div data-related-tools-slot></div>

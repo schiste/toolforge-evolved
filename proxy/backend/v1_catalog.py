@@ -42,10 +42,10 @@ UPSTREAM = "https://toolhub.wikimedia.org"
 RESOURCE_PATH_PARTS = 2
 
 
-def _local_json(payload: dict, *, status: int = 200) -> Response:
+def _local_json(payload: dict, *, status: int = 200, cache: bool = True) -> Response:
     response = jsonify(payload)
     response.status_code = status
-    response.headers["Cache-Control"] = "public, max-age=30, stale-if-error=86400"
+    response.headers["Cache-Control"] = "public, max-age=30, stale-if-error=86400" if cache else "no-store"
     response.headers["X-Toolhub-Evolved-Source"] = "local-replica"
     return response
 
@@ -68,12 +68,29 @@ def v1_catalog_schema() -> Response:
     return _local_json(catalog_schema.OPENAPI)
 
 
+@v1_catalog_bp.get("/v1/catalog/artifacts/", strict_slashes=False)
+def v1_catalog_artifacts() -> Response:
+    """Find public reviewed artifact snapshots in the local catalog."""
+    return _local_json(catalog_read.artifact_search_payload(request.args), cache=False)
+
+
+@v1_catalog_bp.get("/v1/catalog/artifacts/<path:artifact_id>/", strict_slashes=False)
+def v1_catalog_artifact(artifact_id: str) -> Response:
+    """Read an approved artifact snapshot by exact artifact ID."""
+    payload = catalog_read.artifact_payload(artifact_id)
+    if payload is None:
+        return _local_json({"error": "artifact not found"}, status=common.HTTP_NOT_FOUND, cache=False)
+    return _local_json(payload, cache=False)
+
+
 @v1_catalog_bp.route("/v1/catalog/<path:path>")
 def v1_catalog_read(path: str) -> Response:  # noqa: PLR0911 - explicit compatibility route dispatch
     """Serve Toolhub-compatible reads without network I/O on the request path."""
     normalized = path.strip("/")
     if normalized == "search/tools":
-        return _local_json(catalog_read.search_payload(request.args))
+        payload = catalog_read.search_payload(request.args)
+        has_related = any(row and "related_artifacts" in row for row in payload.get("results", ()))
+        return _local_json(payload, cache=not has_related)
     if normalized == "search/facets":
         return _local_json(catalog_read.facet_search_payload(request.args))
     if normalized == "ui/home":
@@ -85,7 +102,9 @@ def v1_catalog_read(path: str) -> Response:  # noqa: PLR0911 - explicit compatib
     parts = normalized.split("/") if normalized else []
     if len(parts) == RESOURCE_PATH_PARTS and parts[0] == "tools":
         payload = catalog_read.tool_payload(parts[1])
-        return _local_json(payload) if payload is not None else common.deny(common.HTTP_NOT_FOUND, "tool not found")
+        if payload is None:
+            return common.deny(common.HTTP_NOT_FOUND, "tool not found")
+        return _local_json(payload, cache="related_artifacts" not in payload)
     if len(parts) == RESOURCE_PATH_PARTS and parts[0] == "lists":
         payload = catalog_read.list_payload(parts[1])
         return _local_json(payload) if payload is not None else common.deny(common.HTTP_NOT_FOUND, "list not found")
