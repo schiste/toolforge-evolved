@@ -879,6 +879,31 @@ def test_continuous_publishes_a_run_so_the_worker_is_not_reported_absent(monkeyp
 
     assert len(runs) == 1
     assert runs[0].succeeded is True
+    assert runs[0].summary["window"]["analyzed"] == 5
+
+
+def test_idle_scanner_persists_heartbeats_without_rescanning_early(monkeypatch):
+    clock = _Clock()
+    monkeypatch.setattr(repository_scan, "time", clock)
+    partitions = []
+
+    def empty_partition(_depth):
+        partitions.append(clock.now)
+        return ([], [])
+
+    monkeypatch.setattr(repository_scan, "partition_candidates", empty_partition)
+    repository_scan.run_continuous(
+        pace=repository_scan.ScanPace(heartbeat=2.0),
+        should_stop=lambda: clock.now >= 5.0,
+    )
+
+    assert partitions == [0.0]
+    with db.session_scope() as s:
+        runs = list(
+            s.execute(select(JobRun).where(JobRun.job_name == "repository-analysis").order_by(JobRun.id)).scalars()
+        )
+    assert len(runs) == 3  # Two periodic heartbeats and a closing window.
+    assert all(run.succeeded and run.summary["window"]["candidates"] == 0 for run in runs)
 
 
 # --- Host facts in the scanner's report context -----------------------------
@@ -1701,7 +1726,8 @@ def test_a_heartbeat_separates_this_window_from_the_process_lifetime(monkeypatch
     clock = _Clock()
     monkeypatch.setattr(repository_scan, "time", clock)
     monkeypatch.setattr(repository_scan, "partition_candidates", lambda depth: ([(f"b{i}", {}) for i in range(9)], []))
-    monkeypatch.setattr(repository_scan, "_record_window", lambda started: None)
+    persisted = []
+    monkeypatch.setattr(repository_scan, "_record_window", lambda _started, summary: persisted.append(summary))
     scanned = []
 
     def record(name, record_, results, *, force):
@@ -1721,9 +1747,10 @@ def test_a_heartbeat_separates_this_window_from_the_process_lifetime(monkeypatch
 
     # The one failure happened in the first window and nowhere else. The total
     # carries it forever; only the window says the trouble has passed.
-    assert [beat["error"] for beat in beats] == [1, 1]
-    assert [beat["window"]["error"] for beat in beats] == [1, 0]
-    assert [beat["window"]["candidates"] for beat in beats] == [2, 1]
+    assert beats == persisted[:-1]
+    assert [beat["error"] for beat in beats] == [1, 1, 1, 1]
+    assert [beat["window"]["error"] for beat in beats] == [1, 0, 0, 0]
+    assert [beat["window"]["candidates"] for beat in beats] == [1, 1, 0, 1]
 
 
 def _stub_successful_clone(monkeypatch, commit="abc1234567890123456789012345678901234567"):
