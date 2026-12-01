@@ -13,6 +13,7 @@ export default defineConfig({
 		environmentOptions: {
 			happyDOM: {
 				settings: {
+					enableCSSFileLoading: true,
 					fetch: {
 						// Serve route styles from the checkout without a localhost web server.
 						virtualServers: [
