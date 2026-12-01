@@ -10,6 +10,7 @@ declined to answer must not overwrite one it answered last week.
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.dialects import mysql
@@ -538,6 +539,20 @@ def test_unscheduled_deadlines_sort_first_with_mariadb_compatible_sql(monkeypatc
 
     monkeypatch.setattr(Session, "execute", check_sql)
     assert lane.candidates() == [seen_unscheduled, seen_due]
+
+
+def test_toolsdb_candidate_lookup_joins_on_the_indexed_hash(monkeypatch):
+    dialect = mysql.dialect()
+    monkeypatch.setattr(Session, "get_bind", lambda _session: SimpleNamespace(dialect=dialect))
+
+    def check_sql(_session, statement):
+        compiled = statement.compile(dialect=dialect, compile_kwargs={"literal_binds": True})
+        assert "repository_host_metadata.url_hash = sha2(repository_analysis_state.repository_url, 256)" in str(compiled)
+        assert "NULLS FIRST" not in str(compiled)
+        return [(GITHUB_URL, None, None)]
+
+    monkeypatch.setattr(Session, "execute", check_sql)
+    assert lane.candidates() == [GITHUB_URL]
 
 
 def test_the_longest_overdue_repository_comes_first():
