@@ -52,10 +52,11 @@ def _canonical(name, **fields):
     )
 
 
-def test_projection_preserves_invalid_official_evidence_and_merges_valid_sources():
+@pytest.mark.parametrize("invalid_url", ["javascript:alert(1)", "https://[broken.example/path", "https://example.test:bad/path"])
+def test_projection_preserves_invalid_official_evidence_and_merges_valid_sources(invalid_url):
     now = utcnow()
     with db.session_scope() as s:
-        s.add(_canonical("alpha", url="javascript:alert(1)", technology_used=["Python"]))
+        s.add(_canonical("alpha", url=invalid_url, technology_used=["Python"]))
         source = ToolinfoSource(url="https://alpha.example/toolinfo.json", valid=True, last_fetched_at=now)
         s.add(source)
         s.flush()
@@ -372,9 +373,10 @@ def test_discovered_toolinfo_must_match_the_declared_tool_origin():
     assert "self_hosted_toolinfo" not in payload["sourceTimestamps"]
 
 
-def test_validate_curation_patch_bounds_fields_and_urls():
+@pytest.mark.parametrize("invalid_url", ["javascript:alert(1)", "https://[broken.example/path", "https://example.test:bad/path"])
+def test_validate_curation_patch_bounds_fields_and_urls(invalid_url):
     patch, errors = catalog_projection.validate_curation_patch(
-        {"name": "renamed", "url": "javascript:alert(1)", "keywords": ["one", "one", "two"]}
+        {"name": "renamed", "url": invalid_url, "keywords": ["one", "one", "two"]}
     )
 
     assert patch == {"keywords": ["one", "two"]}
