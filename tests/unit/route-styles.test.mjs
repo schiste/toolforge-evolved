@@ -104,26 +104,13 @@ function selectorClasses(css) {
 }
 
 /**
- * Whether `source` can produce `cls`. A literal occurrence counts, and so does
- * a template prefix: `class="chip chip--${kind}"` never contains the string
- * "chip--active", but it produces it. Treating a prefix as claiming everything
- * beneath it is what keeps this check from green-lighting a move that breaks a
- * page whose class names are assembled at runtime.
- * @param {string} source
- * @param {string} cls
+ * Index whole class-name tokens and prefixes before checking a view's rules.
+ * A prefix such as `chip--` can also produce classes such as `chip--active`.
  */
-function canProduce(source, cls) {
-	// A whole-token match, not a substring one: "account-directory" occurs
-	// inside "account-directory__notice" without the shorter class ever being
-	// produced, and counting that would forbid every split whose base class
-	// happens to prefix another.
-	if (new RegExp(`(?<![\\w-])${cls.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(source)) {
-		return true;
-	}
-	for (const match of source.matchAll(/([A-Za-z][\w-]*?[-_]{1,2})\$\{/g)) {
-		if (cls.startsWith(match[1])) return true;
-	}
-	return false;
+function viewClassMatcher(source) {
+	const tokens = new Set(source.match(/[\w-]+/g));
+	const prefixes = [...source.matchAll(/([A-Za-z][\w-]*?[-_]{1,2})\$\{/g)].map((match) => match[1]);
+	return (cls) => tokens.has(cls) || prefixes.some((prefix) => cls.startsWith(prefix));
 }
 
 /** Module basename -> file contents, for every view in the app. */
@@ -193,25 +180,15 @@ test("the router's prefetch map and the views agree on every route stylesheet", 
 });
 
 test("no route stylesheet claims a rule another view can match", { timeout: 15_000 }, () => {
-	const sources = viewSources();
-	// canProduce compiles a regex and rescans a whole module on every call, and a
-	// class that appears in several selectors of one sheet asks the same question
-	// again for each of them. Answering once per (view, class) keeps this check
-	// inside the 5s timeout as the sheets grow; the assertion is unchanged.
-	const answers = new Map();
-	const produces = (name, source, cls) => {
-		const key = `${name}\u0000${cls}`;
-		if (!answers.has(key)) answers.set(key, canProduce(source, cls));
-		return answers.get(key);
-	};
+	const matchers = [...viewSources()].map(([name, source]) => [name, viewClassMatcher(source)]);
 	for (const [specifier, href] of Object.entries(ROUTE_STYLES)) {
 		const owner = specifier.replace("./", "");
 		const rules = selectorClasses(read(sheetPath(href)));
 		assert.ok(rules.length > 0, `${href} defines no class rules; is it still a route sheet?`);
-		for (const [name, source] of sources) {
+		for (const [name, canProduce] of matchers) {
 			if (name === owner) continue;
 			const stolen = rules
-				.filter((rule) => rule.classes.every((cls) => produces(name, source, cls)))
+				.filter((rule) => rule.classes.every((cls) => canProduce(cls)))
 				.map((rule) => rule.selector);
 			assert.deepEqual(
 				stolen,
