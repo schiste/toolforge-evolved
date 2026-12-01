@@ -123,7 +123,9 @@ _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
             "Any word can match. Tools matching every word rank first. Title matches outrank "
             "keyword and description matches. Use 2-3 distinctive words and judge the first page. "
             "Common words broaden the results. Searches the local Wikimedia catalog, including "
-            "gadgets and user scripts."
+            "gadgets and user scripts. The separate artifacts list matches approved Skills by all words. "
+            "A tool's related_artifacts list gives approved Skill references. Follow evolved.mcp.resource_uri "
+            "with skills/get or resources/read for the exact snapshot."
         ),
         "inputSchema": {
             "type": "object",
@@ -199,7 +201,10 @@ _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
     {
         "name": "get_tool",
         "annotations": dict(_READ_ONLY_TOOL_ANNOTATIONS),
-        "description": "Fetch one tool's full canonical Toolhub record by exact tool name.",
+        "description": (
+            "Fetch one tool's full canonical Toolhub record by exact tool name, plus any approved "
+            "Skill snapshot references in related_artifacts."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {"name": {"type": "string"}},
@@ -216,6 +221,18 @@ def _limit_from(arguments: dict[str, Any], default: int) -> int:
         return default
 
 
+def _artifact_reference(artifact: dict[str, Any]) -> dict[str, Any]:
+    """Return the identity and MCP resource URI of an approved snapshot."""
+    evolved = artifact["evolved"]
+    return {
+        "name": artifact["name"],
+        "description": artifact["description"],
+        "evolved": {
+            field: evolved[field] for field in ("artifact_type", "artifact_id", "revision", "content_sha256", "mcp")
+        },
+    }
+
+
 def _tool_search_tools(arguments: dict[str, Any]) -> dict[str, Any]:
     """Search the request-safe local catalog replica."""
     query = str(arguments.get("query") or "").strip()
@@ -223,12 +240,22 @@ def _tool_search_tools(arguments: dict[str, Any]) -> dict[str, Any]:
         msg = "query must be a non-empty string"
         raise _ToolError(msg)
     limit = _limit_from(arguments, 10)
-    payload = catalog_read.search_payload({"q": query, "page_size": limit})
+    payload = catalog_read.search_payload({"q": query, "page_size": limit, "include_facets": "false"})
     results = payload.get("results") if isinstance(payload, dict) else None
-    names = [str(r.get("name")) for r in (results or []) if isinstance(r, dict) and r.get("name")]
+    matching = {str(r["name"]): r for r in (results or []) if isinstance(r, dict) and r.get("name")}
+    tools = v1_facets.tool_summaries(list(matching), matched_by_tool={})
+    for tool in tools:
+        related = matching[tool["name"]].get("related_artifacts", [])
+        if related:
+            tool["related_artifacts"] = [_artifact_reference(artifact) for artifact in related[:limit]]
+    artifacts = catalog_read.artifact_search_payload({"q": query, "page_size": limit})["results"]
     # "returned", not "total": a capped page labeled "total" reads as
     # "only N tools exist" to an LLM.
-    return {"tools": v1_facets.tool_summaries(names, matched_by_tool={}), "returned": len(names)}
+    return {
+        "tools": tools,
+        "returned": len(tools),
+        "artifacts": [_artifact_reference(artifact) for artifact in artifacts],
+    }
 
 
 def _tool_facet_tools(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -296,7 +323,11 @@ def _tool_get_tool(arguments: dict[str, Any]) -> dict[str, Any]:
     if name not in records:
         msg = f"no canonical tool named {name!r}; names are exact and case-sensitive"
         raise _ToolError(msg)
-    return records[name]
+    record = records[name]
+    related = catalog_read.related_artifacts_for_tool(name)
+    if related:
+        record["related_artifacts"] = [_artifact_reference(artifact) for artifact in related[:_MAX_TOOL_RESULTS]]
+    return record
 
 
 _TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
