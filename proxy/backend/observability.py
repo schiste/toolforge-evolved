@@ -177,6 +177,7 @@ def _database_ready() -> bool:
     return True
 
 
+@observability_bp.get("/api/health", strict_slashes=False)
 @observability_bp.get("/livez")
 def livez() -> Response:
     """Process liveness only; never waits for a dependency."""

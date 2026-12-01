@@ -5,6 +5,7 @@ import { t } from "../core/i18n.js";
 import { button } from "../atoms/button.js";
 
 const TOOLHUB_API_BASE = "https://toolhub.wikimedia.org/api";
+const CATALOG_API_BASE = "/v1/catalog";
 const SAFE_RESPONSE_HEADERS = [
 	"cache-control",
 	"content-type",
@@ -12,7 +13,8 @@ const SAFE_RESPONSE_HEADERS = [
 	"last-modified",
 	"server-timing",
 	"x-toolhub-evolved-cache",
-	"x-toolhub-evolved-upstream"
+	"x-toolhub-evolved-upstream",
+	"x-toolhub-evolved-source"
 ];
 
 /**
@@ -62,7 +64,7 @@ export const API_EXPLORER_ENDPOINTS = /** @type {ApiExplorerEndpoint[]} */ ([
 		id: "search-tools",
 		title: t("apiExplorer.searchTools", "Search tools"),
 		description: t("apiExplorer.searchToolsDesc", "Search the local Toolhub replica with a small result page."),
-		pathTemplate: "/api/search/tools/",
+		pathTemplate: `${CATALOG_API_BASE}/search/tools/`,
 		fields: [
 			{
 				name: "q",
@@ -84,7 +86,7 @@ export const API_EXPLORER_ENDPOINTS = /** @type {ApiExplorerEndpoint[]} */ ([
 		id: "tool-detail",
 		title: t("apiExplorer.toolDetail", "Tool detail"),
 		description: t("apiExplorer.toolDetailDesc", "Read one canonical Toolhub tool record by stable name."),
-		pathTemplate: "/api/tools/{name}/",
+		pathTemplate: `${CATALOG_API_BASE}/tools/{name}/`,
 		fields: [
 			{
 				name: "name",
@@ -117,33 +119,10 @@ export const API_EXPLORER_ENDPOINTS = /** @type {ApiExplorerEndpoint[]} */ ([
 		]
 	},
 	{
-		id: "tool-revisions",
-		title: t("apiExplorer.toolRevisions", "Tool revisions"),
-		description: t("apiExplorer.toolRevisionsDesc", "List recent revisions for one tool."),
-		pathTemplate: "/api/tools/{name}/revisions/",
-		fields: [
-			{
-				name: "name",
-				label: t("apiExplorer.toolName", "Tool name"),
-				kind: "path",
-				defaultValue: "quickstatements",
-				placeholder: "quickstatements",
-				required: true
-			},
-			{
-				name: "page_size",
-				label: t("apiExplorer.pageSize", "Page size"),
-				kind: "query",
-				defaultValue: "5",
-				placeholder: "5"
-			}
-		]
-	},
-	{
 		id: "lists",
 		title: t("apiExplorer.lists", "Lists"),
 		description: t("apiExplorer.listsDesc", "Browse published Toolhub lists."),
-		pathTemplate: "/api/lists/",
+		pathTemplate: `${CATALOG_API_BASE}/lists/`,
 		fields: [
 			{
 				name: "page_size",
@@ -158,7 +137,7 @@ export const API_EXPLORER_ENDPOINTS = /** @type {ApiExplorerEndpoint[]} */ ([
 		id: "recent",
 		title: t("apiExplorer.recent", "Recent changes"),
 		description: t("apiExplorer.recentDesc", "Read recent Toolhub catalog activity."),
-		pathTemplate: "/api/recent/",
+		pathTemplate: `${CATALOG_API_BASE}/recent/`,
 		fields: [
 			{
 				name: "page_size",
@@ -170,25 +149,19 @@ export const API_EXPLORER_ENDPOINTS = /** @type {ApiExplorerEndpoint[]} */ ([
 		]
 	},
 	{
-		id: "crawler-urls",
-		title: t("apiExplorer.crawlerUrls", "Crawler URLs"),
-		description: t("apiExplorer.crawlerUrlsDesc", "Inspect registered toolinfo.json URLs known to Toolhub."),
-		pathTemplate: "/api/crawler/urls/",
-		fields: [
-			{
-				name: "page_size",
-				label: t("apiExplorer.pageSize", "Page size"),
-				kind: "query",
-				defaultValue: "10",
-				placeholder: "10"
-			}
-		]
+		id: "health",
+		title: t("apiExplorer.catalogHealth", "Catalog health"),
+		description: t("apiExplorer.catalogHealthDesc", "Read the generation and freshness of the local catalog."),
+		pathTemplate: `${CATALOG_API_BASE}/health/`,
+		origin: "same-origin",
+		fields: []
 	},
 	{
 		id: "schema",
 		title: t("apiExplorer.schema", "OpenAPI schema"),
-		description: t("apiExplorer.schemaDesc", "Fetch the machine-readable Toolhub API schema."),
-		pathTemplate: "/api/schema/",
+		description: t("apiExplorer.schemaDesc", "Fetch the OpenAPI schema for public Evolved catalog reads."),
+		pathTemplate: `${CATALOG_API_BASE}/schema/`,
+		origin: "same-origin",
 		fields: []
 	}
 ]);
@@ -209,7 +182,7 @@ function fieldValue(field, values) {
 /** @param {string} path @param {ApiExplorerEndpoint} endpoint */
 function canonicalUrl(path, endpoint) {
 	if (endpoint.origin === "same-origin") return path;
-	return `${TOOLHUB_API_BASE}${path.replace(/^\/api/, "")}`;
+	return `${TOOLHUB_API_BASE}${path.slice(CATALOG_API_BASE.length)}`;
 }
 
 /** @param {string} value */
@@ -239,12 +212,13 @@ export function buildExplorerRequest(endpoint, values = {}) {
 	const qs = params.toString();
 	const fullPath = `${path}${qs ? `?${qs}` : ""}`;
 	const canonical = canonicalUrl(fullPath, endpoint);
+	const local = new URL(fullPath, window.location.origin).href;
 	return {
 		method: "GET",
 		path: fullPath,
 		proxyUrl: fullPath,
 		canonicalUrl: canonical,
-		curlProxy: `curl -H 'Accept: application/json' ${shellQuote(fullPath)}`,
+		curlProxy: `curl -H 'Accept: application/json' ${shellQuote(local)}`,
 		curlCanonical: `curl -H 'Accept: application/json' ${shellQuote(canonical)}`,
 		fetchExample: `const response = await fetch(${JSON.stringify(fullPath)}, { headers: { Accept: "application/json" } });\nconst data = await response.json();`
 	};
@@ -314,16 +288,20 @@ function examples(endpoint, values = {}) {
 	return [
 		{
 			key: "curl-proxy",
-			heading: t("apiExplorer.proxyCurl", "Proxied cURL"),
-			label: t("apiExplorer.copyProxyCurl", "Copy proxied cURL"),
+			heading: t("apiExplorer.proxyCurl", "Evolved cURL"),
+			label: t("apiExplorer.copyProxyCurl", "Copy Evolved cURL"),
 			code: request.curlProxy
 		},
-		{
-			key: "curl-canonical",
-			heading: t("apiExplorer.canonicalCurl", "Canonical cURL"),
-			label: t("apiExplorer.copyCanonicalCurl", "Copy canonical cURL"),
-			code: request.curlCanonical
-		},
+		...(endpoint.origin === "same-origin"
+			? []
+			: [
+					{
+						key: "curl-canonical",
+						heading: t("apiExplorer.canonicalCurl", "Official Toolhub cURL"),
+						label: t("apiExplorer.copyCanonicalCurl", "Copy official Toolhub cURL"),
+						code: request.curlCanonical
+					}
+				]),
 		{
 			key: "fetch",
 			heading: t("apiExplorer.fetchExample", "Fetch"),
@@ -390,7 +368,7 @@ export function renderApiExplorer() {
 		<div class="section-head api-explorer__section-head">
 			<div>
 				<h2 id="api-explorer-title">${t("apiExplorer.title", "Try read-only endpoints")}</h2>
-				<p class="page__intro">${t("apiExplorer.intro", "Inspect locally persisted Toolhub responses, then copy canonical API examples for production clients.")}</p>
+				<p class="page__intro">${t("apiExplorer.intro", "Inspect responses from the local Toolhub catalog and copy requests for your client.")}</p>
 			</div>
 			<a href="https://toolhub.wikimedia.org/api-docs" target="_blank" rel="noopener nofollow">${t("apiExplorer.officialDocs", "Official docs")}</a>
 		</div>
@@ -459,7 +437,7 @@ function renderResult(result) {
 			.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`)
 			.join("");
 		meta.innerHTML = `<div><dt>${t("apiExplorer.method", "Method")}</dt><dd>GET</dd></div>
-			<div><dt>${t("apiExplorer.proxyUrl", "Proxy URL")}</dt><dd><code>${esc(result.request.proxyUrl)}</code></dd></div>
+			<div><dt>${t("apiExplorer.proxyUrl", "Local URL")}</dt><dd><code>${esc(result.request.proxyUrl)}</code></dd></div>
 			<div><dt>${t("apiExplorer.canonicalUrl", "Canonical URL")}</dt><dd><code>${esc(result.request.canonicalUrl)}</code></dd></div>
 			${headers}`;
 	}

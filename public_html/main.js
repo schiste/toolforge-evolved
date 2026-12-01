@@ -536,8 +536,8 @@ document.addEventListener("click", (e) => {
 	const href = a.getAttribute("href");
 	if (!href || href.startsWith("#") || a.target || a.hasAttribute("download")) return;
 	const url = new URL(href, location.href);
-	// /api/ and /oauth/ are server routes (proxy reads; OAuth redirects) — never SPA-routed.
-	const serverRoute = url.pathname.startsWith("/api/") || url.pathname.startsWith("/oauth/");
+	// API and OAuth paths are handled by the webservice.
+	const serverRoute = ["/api/", "/v1/", "/oauth/"].some((prefix) => url.pathname.startsWith(prefix));
 	if (url.origin !== location.origin || serverRoute) return;
 	e.preventDefault();
 	navigateTo(url.pathname + url.search);

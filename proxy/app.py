@@ -6,7 +6,7 @@ the site's own backend: Toolhub OAuth sign-in, the /v1 overlay API, and the
 official Toolhub write bridge. Public web requests never fetch Toolhub; only
 scheduled synchronizers and authenticated writes perform upstream I/O.
 
-The legacy /api surface is cache-only compatibility for developer examples.
+Legacy /api reads provide cache-only compatibility.
 Official writes go through /v1/toolhub/* with a stored per-user OAuth grant;
 Evolved-only overlay writes land in the local database via /v1.
 """
@@ -16,7 +16,7 @@ from mimetypes import guess_type
 from pathlib import Path
 from time import perf_counter
 
-from flask import Flask, Response, abort, g, request, send_from_directory
+from flask import Flask, Response, abort, g, redirect, request, send_from_directory
 
 import backend
 from backend import activity_privacy, api_cache, security
@@ -226,6 +226,14 @@ def set_security_headers(resp: Response) -> Response:
 # answer them with a JSON 405 — the explicit read-only contract — instead of
 # Flask's generic HTML 405. The SPA only ever issues GETs.
 _PROXY_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+_LEGACY_CATALOG_READS = {
+    "": "",
+    "lists": "lists/",
+    "recent": "recent/",
+    "search/tools": "search/tools/",
+    "tools": "search/tools/",
+    "ui/home": "ui/home/",
+}
 
 
 def _escapes_api_prefix(path: str) -> bool:
@@ -259,6 +267,12 @@ def _rejected_proxy_request(path: str) -> Response | None:
     return None
 
 
+@app.get("/api/schema/", strict_slashes=False)
+def legacy_api_schema() -> Response:
+    """Send old local schema links to the Evolved catalog contract."""
+    return redirect("/v1/catalog/schema/", code=308)
+
+
 @app.route("/api/", defaults={"path": ""}, methods=_PROXY_METHODS)
 @app.route("/api/<path:path>", methods=_PROXY_METHODS)
 def api_proxy(path: str) -> Response:
@@ -277,6 +291,10 @@ def api_proxy(path: str) -> Response:
     expired = api_cache.get_local(url)
     if expired is not None:
         return _cached_api_response(expired, "replica", upstream="none")
+    replacement = _LEGACY_CATALOG_READS.get(path.rstrip("/"))
+    if replacement is not None:
+        query = f"?{qs}" if qs else ""
+        return redirect(f"/v1/catalog/{replacement}{query}", code=307)
     resp = Response('{"error":"local replica entry unavailable"}', status=503, content_type="application/json")
     resp.headers["Cache-Control"] = "no-store"
     return _with_proxy_diagnostics(resp, cache="miss", upstream="none")
