@@ -10,7 +10,7 @@ import pytest
 from flask import Flask
 
 import backend
-from backend import db, security, skill_snapshots, v1_facets
+from backend import db, security, skill_catalog, skill_snapshots, v1_facets
 from backend.models import CanonicalToolCache, CatalogFacetValue, SourceAnalysisReport, User, utcnow
 from backend.sync import REVIEW_APPROVED
 
@@ -92,11 +92,11 @@ def _skill_record():
                 "id": "catalog#lookup",
                 "tool_type": "skill",
                 "name": "lookup",
-                "description": "Unreviewed copy",
+                "description": "Pending copy",
                 "skill": {
                     "root": "skills/lookup",
-                    "frontmatter": {"name": "lookup", "description": "Unreviewed copy"},
-                    "resources": [{"path": "skills/lookup/SKILL.md", "uri": uri, "content": "Unreviewed body"}],
+                    "frontmatter": {"name": "lookup", "description": "Pending copy"},
+                    "resources": [{"path": "skills/lookup/SKILL.md", "uri": uri, "content": "Pending body"}],
                 },
                 "evolved": {"visibility": "public", "review_status": "approved", "mcp": {"resource_uri": uri}},
             }
@@ -260,7 +260,7 @@ def test_approved_only_paginated_skill_and_exact_reads(client):
     with db.session_scope() as session:
         session.add(
             CanonicalToolCache(
-                tool_name="unreviewed-inline", record=_skill_record(), expires_at=utcnow(), stale_until=utcnow()
+                tool_name="pending-inline", record=_skill_record(), expires_at=utcnow(), stale_until=utcnow()
             )
         )
         for name in ("lookup", "summarize"):
@@ -268,6 +268,8 @@ def test_approved_only_paginated_skill_and_exact_reads(client):
             skill_snapshots.store(
                 session, bundle, approve_digest=bundle.snapshot.digest, reviewer="curator", tools=["tool"]
             )
+    # Existing metadata consumers retain their catalogue view. Public MCP delivery is stricter.
+    assert [entry.uri for entry in skill_catalog.all_entries()] == ["skill://toolhub-evolved/catalog/lookup/SKILL.md"]
     first = _rpc(client, "skills/list", {"limit": 1}).get_json()["result"]
     second = _rpc(client, "skills/list", {"limit": 1, "cursor": first["nextCursor"]}).get_json()["result"]
     assert {page["skills"][0]["frontmatter"]["name"] for page in [first, second]} == {"lookup", "summarize"}
@@ -282,6 +284,8 @@ def test_approved_only_paginated_skill_and_exact_reads(client):
         content = _rpc(client, "resources/read", {"uri": resource["uri"]}).get_json()["result"]["contents"][0]
         body = content["text"].encode() if "text" in content else base64.b64decode(content["blob"], validate=True)
         assert content["uri"] == resource["uri"]
+        if resource["uri"].endswith(".md"):
+            assert content["mimeType"] == "text/markdown" and "text" in content
         assert resource["size"] == len(body)
         assert resource["digest"] == "sha256:" + hashlib.sha256(body).hexdigest()
     inline_uri = "skill://toolhub-evolved/catalog/lookup/SKILL.md"
