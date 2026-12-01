@@ -78,6 +78,7 @@
 {"module":"tools.checks","symbol":"parseModule","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4nneuwejf6afkuq6hcyc7vgfwi","file":"tools/checks.mjs"}
 {"module":"tools.checks","symbol":"parseModule","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7zrh6hm2kuu53rmy42h7forggu","file":"tools/checks.mjs"}
 {"module":"tools.checks","symbol":"parseModule","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qmb7qgxyw2f6kyhzcuj6xcekhi","file":"tools/checks.mjs"}
+{"module":"tools.checks","symbol":"pathToFileURL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mlg4rj7hwvnqpsssf76owvt7qu","file":"tools/checks.mjs"}
 {"module":"tools.checks","symbol":"process.exit","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:go5vdkftnkzpwaaxexs2e7pkxm","file":"tools/checks.mjs"}
 {"module":"tools.checks","symbol":"property.startsWith","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jls5lay2o4lal4qffrukdka4um","file":"tools/checks.mjs"}
 {"module":"tools.checks","symbol":"readFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3b5irf22a3fsevb36jo4bvp5qy","file":"tools/checks.mjs"}

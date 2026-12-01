@@ -1,4 +1,10 @@
 {"module":"tests.unit.checks.test","symbol":"assert","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:gjjtw6nmhepbamccceacduldki","file":"tests/unit/checks.test.mjs"}
+{"module":"tests.unit.checks.test","symbol":"copyFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nomjdx4hvno6tkup5cnd3uxxze","file":"tests/unit/checks.test.mjs"}
+{"module":"tests.unit.checks.test","symbol":"execFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:v3lwcdjkiljt67ixbbnunkfauq","file":"tests/unit/checks.test.mjs"}
+{"module":"tests.unit.checks.test","symbol":"join","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nkekzf6jsl4fxu2mwjbk65drpa","file":"tests/unit/checks.test.mjs"}
+{"module":"tests.unit.checks.test","symbol":"mkdirSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dha5vl63nq7ca2u2f4fqho7mru","file":"tests/unit/checks.test.mjs"}
+{"module":"tests.unit.checks.test","symbol":"mkdtempSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zlcqoxrcfuxhss2cfidvsj3t4y","file":"tests/unit/checks.test.mjs"}
+{"module":"tests.unit.checks.test","symbol":"rmSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yxertkp3ypf3krq2qf3prhgbse","file":"tests/unit/checks.test.mjs"}
 {"module":"tests.unit.checks.test","symbol":"scanA11y","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:26hd7l5ulzxruxsqkam2usek44","file":"tests/unit/checks.test.mjs"}
 {"module":"tests.unit.checks.test","symbol":"scanA11y accepts every labelling pattern, literal or interpolated","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:7lny6k5nncpjwp7mupfkcvj7gq","file":"tests/unit/checks.test.mjs"}
 {"module":"tests.unit.checks.test","symbol":"scanA11y does not treat a CSS selector string as a tabindex element","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:l7v3jhwy6a23aamd2kf5l5site","file":"tests/unit/checks.test.mjs"}
@@ -35,4 +41,7 @@
 {"module":"tests.unit.checks.test","symbol":"scanText flags hash-router URLs","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:x2ypjm77373vsmeai7tobgr34a","file":"tests/unit/checks.test.mjs"}
 {"module":"tests.unit.checks.test","symbol":"scanText passes clean internal links","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:d7rykp4ro2zdy4a2ejpsmo644y","file":"tests/unit/checks.test.mjs"}
 {"module":"tests.unit.checks.test","symbol":"scanText trusts a templated rel value","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:kz46droogovs4agd2eftibe7ja","file":"tests/unit/checks.test.mjs"}
+{"module":"tests.unit.checks.test","symbol":"spawnSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qg44xevdsc7vshxaan5hofckcu","file":"tests/unit/checks.test.mjs"}
 {"module":"tests.unit.checks.test","symbol":"test","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:byziedb7qzc4hu2er75v5omiva","file":"tests/unit/checks.test.mjs"}
+{"module":"tests.unit.checks.test","symbol":"the CLI runs in a checkout whose path contains spaces","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:5syxf2rcpheptdebzlqzm6e7ru","file":"tests/unit/checks.test.mjs"}
+{"module":"tests.unit.checks.test","symbol":"writeFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nstv7wtlnblzms27o4dr6x77ge","file":"tests/unit/checks.test.mjs"}

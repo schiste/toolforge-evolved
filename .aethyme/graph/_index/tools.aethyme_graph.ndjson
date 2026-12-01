@@ -15,6 +15,7 @@
 {"module":"tools.aethyme_graph","symbol":"_die","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7kb3rw65zs647ijwywu4x7komi","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_die","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fksvqqp7f2ywg3aujbtkdx4kq4","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_die","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kuutobdscs3gpuxq7ugpzw5i54","file":"tools/aethyme_graph.py"}
+{"module":"tools.aethyme_graph","symbol":"_die","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:o2yv2u3aikksbsuugeogz2oquu","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_die","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:oquseg775k5pghnq2vwdoma35i","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_die","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qjr36bgqltdwsjoqjqsnna5dhe","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_die","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xgdkcbz4aeerukctvk5cfgfkli","file":"tools/aethyme_graph.py"}
@@ -28,12 +29,13 @@
 {"module":"tools.aethyme_graph","symbol":"_read_refresh_plan","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5oubylvaccrqtksni4ampwjubq","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_read_refresh_plan","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ea75qwwdhs5tj4jhknaojdpjc4","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_read_refresh_plan","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:sqfvylipzhg74m3dqq5uzgfzti","file":"tools/aethyme_graph.py"}
+{"module":"tools.aethyme_graph","symbol":"_read_router_version","kind":"function","node_id":"function:schiste/toolhub-evolved:wngxuo2koi5alffwyu3ened4ry","file":"tools/aethyme_graph.py"}
+{"module":"tools.aethyme_graph","symbol":"_read_router_version","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7tu4rjy6b3ut55f7dbettbx5gi","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_refresh_context","kind":"function","node_id":"function:schiste/toolhub-evolved:bkwdikq4xva4x2vrpc2xyh3c34","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_refresh_context","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:35iclw3dsul2o3g6k6tm3ktqcq","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_refresh_context","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5vrtjzm4rvdfnj7i2w4gumcoou","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_refresh_context","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tgl3x3gezrup4oa77sxd2bompi","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_resolve_binary","kind":"function","node_id":"function:schiste/toolhub-evolved:puonzkdq7quja5r2su2kdff6ie","file":"tools/aethyme_graph.py"}
-{"module":"tools.aethyme_graph","symbol":"_resolve_binary","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5vvanndu3izsdsaxybmcfy2ze4","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_resolve_binary","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:furuq53d7wqqwsy66gmqvjmwze","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_run","kind":"function","node_id":"function:schiste/toolhub-evolved:2b2mwmpmd5pweuu2abc3jtswg4","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"_run","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5ixzyzz2bcokhjio46pvzufshu","file":"tools/aethyme_graph.py"}
@@ -88,6 +90,7 @@
 {"module":"tools.aethyme_graph","symbol":"output.seek","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4nayafe5o72kjwjln2nxwo4xti","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"output.seek","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tpcgiv7rtr7fin33nrnacbtkf4","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"output.seek","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zv2fqbjd2udcmifzrpiiaec32q","file":"tools/aethyme_graph.py"}
+{"module":"tools.aethyme_graph","symbol":"output.strip","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:o3hclzxvxrqy65fkd5agc3uym4","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"overview.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cbg3sgsv4fa62wm4ndb5ekte24","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"parser.add_subparsers","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ze52rjdh7dibv6tqb6s2gwsaue","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"parser.parse_args","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ygjb6ugwxphydbinzhmhp6dmlu","file":"tools/aethyme_graph.py"}
@@ -103,6 +106,7 @@
 {"module":"tools.aethyme_graph","symbol":"re.fullmatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4k4qegrsnlfd6f26nfpcj77z3a","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"re.fullmatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5yhdwwdhnhhja5pvch6gofyy4a","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"re.fullmatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:aekwhzbxwpeb4x7jj34wwc4vee","file":"tools/aethyme_graph.py"}
+{"module":"tools.aethyme_graph","symbol":"re.match","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:r5wjht4k6bry467kgqtxhvkri4","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"re.search","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:e6mbyv4zsy4dwdaghipiv2e23i","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"readiness.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pprw3y7etxwdt6cbzwk5szu6tm","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"repo.resolve","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rbvk3cqxe25uukwrft5wskuoia","file":"tools/aethyme_graph.py"}
@@ -119,6 +123,7 @@
 {"module":"tools.aethyme_graph","symbol":"str","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wtgyyz377vxqdyrwbkn2lol44e","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"subparsers.add_parser","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pm6lfk76e7h6cgd5p62qqjdr3q","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"subprocess","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yw6eva5vizhkbk64f3jo6udhwu","file":"tools/aethyme_graph.py"}
+{"module":"tools.aethyme_graph","symbol":"subprocess.check_output","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7r45fmyavupo2yc23ncniwte7y","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"subprocess.run","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vr7tv3u4c7vbjoli74wf2t5xte","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"sys","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:e3w23bbb2oiuhi5vmxfr76bwce","file":"tools/aethyme_graph.py"}
 {"module":"tools.aethyme_graph","symbol":"sys.stdout.write","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kjufrqmjibrru3swjzbzud7yve","file":"tools/aethyme_graph.py"}
