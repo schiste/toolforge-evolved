@@ -6,6 +6,7 @@
 // tiny, unlike the old bespoke quality.mjs.
 import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import * as espree from "espree";
 
 const ANCHOR = /<a\b[^>]*>/gi;
@@ -559,4 +560,4 @@ function main() {
 	console.log("checks: links, routes, HTML escaping/balance, a11y, RTL CSS, dead code, and floating promises OK");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

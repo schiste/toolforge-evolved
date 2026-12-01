@@ -104,32 +104,43 @@ function hasExactMetadataUrl(html, expectedUrl) {
 }
 
 async function mountedDetailHtml(view, name) {
-	const originalRequestIdleCallback = window.requestIdleCallback;
+	// Load the mock factories before the mount starts its scheduler.
+	await Promise.all([
+		import("../../public_html/lib/core/similarity.js"),
+		import("../../public_html/lib/core/graph.js"),
+		import("../../public_html/lib/organisms/force-graph.js"),
+		import("../../public_html/lib/organisms/quickview.js")
+	]);
+	const originalIdleCallback = Object.getOwnPropertyDescriptor(window, "requestIdleCallback");
 	const originalRequestAnimationFrame = window.requestAnimationFrame;
 	const originalPath = window.location.pathname;
-	window.requestIdleCallback = (callback) =>
-		setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 0 }), 0);
-	window.requestAnimationFrame = (callback) => setTimeout(() => callback(performance.now()), 0);
-	vi.useFakeTimers();
+	window.requestIdleCallback = (callback) => {
+		callback({ didTimeout: false, timeRemaining: () => 0 });
+		return 0;
+	};
+	window.requestAnimationFrame = (callback) => {
+		callback(performance.now());
+		return 0;
+	};
 	try {
 		window.history.replaceState({}, "", `/tools/${name}`);
 		document.body.innerHTML = view.html;
-		view.mount();
-		await vi.advanceTimersByTimeAsync(3000);
-		// Lazy detail modules can resolve across several scheduler turns when the
-		// full suite is loading modules concurrently. Drain that bounded chain
-		// instead of assuming two microtasks are always enough.
-		for (let attempt = 0; attempt < 5; attempt += 1) {
-			if (typeof vi.dynamicImportSettled === "function") await vi.dynamicImportSettled();
-			await vi.runOnlyPendingTimersAsync();
-			await Promise.resolve();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			view.mount();
+			vi.advanceTimersByTime(3000);
+		} finally {
+			vi.useRealTimers();
 		}
+		// The secondary panels load through chained dynamic imports. Let those
+		// finish after restoring real timers before asserting on the mounted DOM.
+		await vi.dynamicImportSettled();
 		return document.body.innerHTML;
 	} finally {
 		window.history.replaceState({}, "", originalPath);
-		window.requestIdleCallback = originalRequestIdleCallback;
+		if (originalIdleCallback) Object.defineProperty(window, "requestIdleCallback", originalIdleCallback);
+		else delete window.requestIdleCallback;
 		window.requestAnimationFrame = originalRequestAnimationFrame;
-		vi.useRealTimers();
 	}
 }
 
