@@ -351,7 +351,9 @@ def candidates(limit: int = DEFAULT_LIMIT) -> list[str]:
             )
             .order_by(
                 case((RepositoryHostMetadata.url_hash.is_(None), 0), else_=1),
-                RepositoryHostMetadata.next_attempt_at.asc().nulls_first(),
+                # MariaDB rejects NULLS FIRST, so sort null deadlines ahead of dates explicitly.
+                RepositoryHostMetadata.next_attempt_at.is_not(None),
+                RepositoryHostMetadata.next_attempt_at,
                 RepositoryAnalysisState.repository_url,
             )
             .limit(bounded)
