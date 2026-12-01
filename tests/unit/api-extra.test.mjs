@@ -621,10 +621,12 @@ test("apiCached recognizes a persisted query through the end of its usable lifet
 	const params = { q: "cite new" };
 	const url = "/v1/catalog/search/tools/?q=cite+new";
 	try {
+		// Import the fresh instance before seeding storage. Its first read is lazy,
+		// and no idle write can run between the flush and the synchronous probe.
+		const reloaded = await import("../../public_html/lib/core/api.js?cache-probe-test");
 		assert.equal(api.apiCached(path, params), false);
 		await api.apiGet(path, params);
 		api.flushApiCache();
-		const reloaded = await import("../../public_html/lib/core/api.js?cache-probe-test");
 		assert.equal(reloaded.apiCached(path, params), true);
 		assert.equal(reloaded.apiCached(path), false);
 		assert.equal(reloaded.apiCached(path, { q: "other" }), false);
