@@ -14,6 +14,8 @@ stateless behavior in every supported revision.
 """
 
 import base64
+import binascii
+import hashlib
 import json
 import logging
 from collections.abc import Callable
@@ -21,7 +23,7 @@ from typing import Any
 
 from flask import Blueprint, Response, jsonify, request
 
-from backend import canonical_tools, catalog_read, db, facet_names, security, skill_catalog, v1_facets
+from backend import canonical_tools, catalog_read, db, facet_names, security, skill_catalog, skill_snapshots, v1_facets
 from backend import tool_facets as facets_backend
 
 mcp_bp = Blueprint("mcp", __name__)
@@ -390,6 +392,49 @@ def _validate_mcp_request() -> tuple[dict[str, Any], str, Any] | tuple[Response,
     return body, method, req_id
 
 
+def _modern_request_error(body: dict, method: str) -> tuple[int, str] | None:
+    params = body.get("params")
+    params = params if isinstance(params, dict) else {}
+    meta = params.get("_meta")
+    meta = meta if isinstance(meta, dict) else {}
+    prefix = "io.modelcontextprotocol/"
+    header = request.headers.get("MCP-Protocol-Version")
+    version = meta.get(prefix + "protocolVersion")
+    if (
+        version is None
+        and header in (None, *LEGACY_PROTOCOL_VERSIONS)
+        and method not in {"skills/get", "skills/list", "server/discover"}
+    ):
+        return None
+    if version != header or request.headers.get("Mcp-Method") != method:
+        return -32020, "MCP headers differ from request body or are missing"
+    if version != CURRENT_PROTOCOL_VERSION:
+        return INVALID_PARAMS, "unsupported protocol version"
+    info = meta.get(prefix + "clientInfo")
+    if (
+        not isinstance(info, dict)
+        or not isinstance(info.get("name"), str)
+        or not isinstance(info.get("version"), str)
+        or not isinstance(meta.get(prefix + "clientCapabilities"), dict)
+    ):
+        return INVALID_PARAMS, "modern requests require clientInfo and clientCapabilities"
+    return _name_header_error(method, params)
+
+
+def _name_header_error(method: str, params: dict) -> tuple[int, str] | None:
+    if method in {"tools/call", "prompts/get", "resources/read"}:
+        name = request.headers.get("Mcp-Name")
+        if name is not None and name.startswith("=?base64?") and name.endswith("?="):
+            try:
+                name = base64.b64decode(name[9:-2], validate=True).decode()
+            except (binascii.Error, UnicodeError):
+                return -32020, "invalid Mcp-Name encoding"
+        field = "uri" if method == "resources/read" else "name"
+        if name is None or name != params.get(field):
+            return -32020, "Mcp-Name differs from request body or is missing"
+    return None
+
+
 @mcp_bp.route("/mcp", methods=["POST"])
 def mcp_endpoint() -> Response | tuple[Response, int]:
     """Dispatch one self-contained JSON-RPC request."""
@@ -397,12 +442,25 @@ def mcp_endpoint() -> Response | tuple[Response, int]:
     if result[1] is None:  # Validation error
         return result[0]  # type: ignore[return-value]
     body, method, req_id = result
+    problem = _modern_request_error(body, method)
+    if problem is not None:
+        code, message = problem
+        return _error(req_id, code, message, status=400)
+    return _dispatch(body, method, req_id)
+
+
+def _dispatch(body: dict, method: str, req_id: Any) -> Response | tuple[Response, int]:  # noqa: ANN401
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
     if method.startswith("notifications/"):
         return Response(status=202)
     handler = _METHODS.get(method)
     if handler is None:
-        return _error(req_id, METHOD_NOT_FOUND, f"unknown method: {method}")
+        return _error(
+            req_id,
+            METHOD_NOT_FOUND,
+            f"unknown method: {method}",
+            status=404 if request.headers.get("MCP-Protocol-Version") == CURRENT_PROTOCOL_VERSION else 200,
+        )
     try:
         return _result(req_id, handler(params))
     except _ParamError as exc:
@@ -542,81 +600,67 @@ def _cursor_offset(params: dict[str, Any]) -> int:
         offset = int(str(raw), 10)
     except (TypeError, ValueError) as exc:
         raise _ParamError(msg) from exc
-    if offset < 0:
+    if not 0 <= offset <= 2**31 - 1:
         raise _ParamError(msg)
     return offset
 
 
-def _skill_page(params: dict[str, Any], entries: list[Any]) -> dict[str, Any]:
+def _skill_page(params: dict[str, Any], *, files: bool) -> dict[str, Any]:
     offset = _cursor_offset(params)
     try:
         page_size = int(params.get("limit") or skill_catalog.MAX_SKILLS_PAGE)
     except (TypeError, ValueError):
         page_size = skill_catalog.MAX_SKILLS_PAGE
     page_size = max(1, min(skill_catalog.MAX_SKILLS_PAGE, page_size))
-    selected = entries[offset : offset + page_size]
-    result: dict[str, Any] = {
+    read = skill_snapshots.list_files if files else skill_snapshots.list_skills
+    with db.session_scope() as session:
+        entries = read(session, offset, page_size + 1)
+    result = {
         "resultType": "complete",
         "ttlMs": LIST_TTL_MS,
         "cacheScope": "public",
+        "resources" if files else "skills": entries[:page_size],
     }
-    if offset + page_size < len(entries):
+    if len(entries) > page_size:
         result["nextCursor"] = str(offset + page_size)
-    return result | {"entries": selected}
+    return result
 
 
 def _skills_list(params: dict[str, Any]) -> dict[str, Any]:
-    """Enumerate normalized skills without fetching any resource body."""
-    page = _skill_page(params, skill_catalog.all_entries())
-    entries = page.pop("entries")
-    return {**page, "skills": [entry.public_entry() for entry in entries]}
+    return _skill_page(params, files=False)
 
 
 def _skills_get(params: dict[str, Any]) -> dict[str, Any]:
-    """Return one skill's manifest by its root SKILL.md URI."""
-    uri = str(params.get("uri") or "").strip()
-    if not uri:
-        msg = "uri must be a non-empty skill SKILL.md URI"
+    uri = params.get("uri")
+    with db.session_scope() as session:
+        skill = skill_snapshots.get_skill(session, uri) if isinstance(uri, str) else None
+    if skill is None:
+        msg = "unknown skill URI"
         raise _ParamError(msg)
-    entry = skill_catalog.find_skill(uri)
-    if entry is None:
-        msg = f"unknown skill URI: {uri}"
-        raise _ParamError(msg)
-    return {"resultType": "complete", "skill": entry.public_entry()}
+    return {"resultType": "complete", "ttlMs": LIST_TTL_MS, "cacheScope": "public", "skill": skill}
 
 
 def _resources_list(params: dict[str, Any]) -> dict[str, Any]:
-    """Expose static skill files through the base MCP resource listing."""
-    page = _skill_page(params, skill_catalog.resource_entries())
-    entries = page.pop("entries")
-    return {**page, "resources": [resource.listing() for _entry, resource in entries]}
+    return _skill_page(params, files=True)
 
 
 def _resources_read(params: dict[str, Any]) -> dict[str, Any]:
-    """Read one cached skill file only after an exact manifest lookup."""
-    uri = str(params.get("uri") or "").strip()
-    if not uri:
-        msg = "uri must be a non-empty resource URI"
-        raise _ParamError(msg)
-    found = skill_catalog.find_resource(uri)
-    if found is None:
-        msg = f"unknown resource URI: {uri}"
-        raise _ParamError(msg)
-    _entry, resource = found
-    if resource.content is None:
-        msg = "resource content is not available in the local catalog yet"
-        raise _ParamError(msg)
-    content: dict[str, Any] = {"uri": resource.uri, "mimeType": resource.mime_type}
-    try:
-        content["text"] = resource.content.decode("utf-8")
-    except UnicodeDecodeError:
-        content["blob"] = base64.b64encode(resource.content).decode("ascii")
-    return {
-        "resultType": "complete",
-        "contents": [content],
-        "ttlMs": LIST_TTL_MS,
-        "cacheScope": "public",
-    }
+    uri = params.get("uri")
+    with db.session_scope() as session:
+        resource = skill_snapshots.read_file(session, uri) if isinstance(uri, str) else None
+        if resource is None:
+            msg = "unknown resource URI"
+            raise _ParamError(msg)
+        body = resource.body
+        if len(body) != resource.size or "sha256:" + hashlib.sha256(body).hexdigest() != resource.digest:
+            msg = "cached skill resource failed integrity verification"
+            raise RuntimeError(msg)
+        content = {"uri": resource.uri, "mimeType": resource.mime}
+        if resource.mime.startswith("text/") or resource.mime == "application/json":
+            content["text"] = body.decode("utf-8")
+        else:
+            content["blob"] = base64.b64encode(body).decode("ascii")
+    return {"resultType": "complete", "contents": [content], "ttlMs": LIST_TTL_MS, "cacheScope": "public"}
 
 
 _METHODS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
