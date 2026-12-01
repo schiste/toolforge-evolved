@@ -2593,3 +2593,20 @@ def test_the_digest_alarm_cannot_be_muted_by_the_circuit_breaker():
 
     assert "--no-breaker" in command, "a breaker that trips on the alarm hides what it reports"
     assert "emails: onfailure" in "\n".join(block), "without this the non-zero exit reaches nobody"
+
+
+def test_delivery_honors_opt_out_during_identity_verification(monkeypatch):
+    _edition, subscription_id, delivery_id = _delivery_subscription(monkeypatch)
+
+    class OptOutWiki(FakeWiki):
+        def user_identity_matches(self, *_args):
+            with db.session_scope() as session:
+                session.get(DigestSubscription, subscription_id).active = False
+            return True
+
+    wiki = OptOutWiki()
+    outcome = digest_delivery._deliver_one(delivery_id, wiki, _identity_provider(), {}, datetime(2026, 8, 24, 6, 15))
+    assert outcome == "cancelled"
+    assert not wiki.emails and not wiki.talk
+    with db.session_scope() as session:
+        assert session.get(DigestDelivery, delivery_id).status == "cancelled"

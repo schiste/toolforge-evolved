@@ -166,7 +166,7 @@ def main() -> int:
                     failed.append(entry.wiki)
                     wiki_schedule.settle(entry.wiki, LANE, wiki_schedule.Outcome(error=f"{type(error).__name__}"))
                     sys.stdout.write(
-                        f"gadget-census: wiki={entry.wiki} failed error={type(error).__name__}: {error}\n",
+                        f"gadget-census: wiki={entry.wiki} failed error={type(error).__name__}\n",
                     )
                 else:
                     covered.append(entry.wiki)

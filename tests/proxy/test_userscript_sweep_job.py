@@ -241,6 +241,7 @@ def test_one_wikis_failure_costs_that_wiki_its_turn_and_not_the_run(monkeypatch,
     out = capsys.readouterr().out
     assert covered == ["en.wikipedia.org"]
     assert "userscript-census: wiki=meta.wikimedia.org failed error=RuntimeError" in out
+    assert "two spellings of one load target" not in out
     assert "userscript-census: queued=2 covered=1 failed=1" in out
     assert lane_state("meta.wikimedia.org") == {"failures": 1, "error": "RuntimeError", "runs": 1}
 

@@ -242,7 +242,8 @@ def test_one_wikis_failure_costs_that_wiki_its_turn_and_not_the_run(monkeypatch,
     assert job.main() == 0
 
     out = capsys.readouterr().out
-    assert "gadget-census: wiki=es.wikipedia.org failed error=RuntimeError: replica went away" in out
+    assert "gadget-census: wiki=es.wikipedia.org failed error=RuntimeError" in out
+    assert "replica went away" not in out
     assert "gadget-census: queued=2 covered=1 failed=1" in out
     assert lane_state("es.wikipedia.org") == {"failures": 1, "error": "RuntimeError", "runs": 1}
     assert lane_state("de.wikipedia.org")["failures"] == 0

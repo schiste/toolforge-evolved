@@ -118,7 +118,7 @@ def _refresh_roster() -> None:
     try:
         stored = userscript_coverage.refresh()
     except Exception as error:  # noqa: BLE001 - a census that swept is a census that succeeded
-        sys.stdout.write(f"userscript-coverage: refresh failed error={type(error).__name__}: {error}\n")
+        sys.stdout.write(f"userscript-coverage: refresh failed error={type(error).__name__}\n")
     else:
         sys.stdout.write(
             f"userscript-coverage: stored={'yes' if stored['stored'] else 'no'} wikis={stored['wikis']}\n",
@@ -311,7 +311,7 @@ def main() -> int:
                     failed.append(entry.wiki)
                     wiki_schedule.settle(entry.wiki, LANE, wiki_schedule.Outcome(error=type(error).__name__))
                     sys.stdout.write(
-                        f"userscript-census: wiki={entry.wiki} failed error={type(error).__name__}: {error}\n",
+                        f"userscript-census: wiki={entry.wiki} failed error={type(error).__name__}\n",
                     )
                 else:
                     covered.append(entry.wiki)
