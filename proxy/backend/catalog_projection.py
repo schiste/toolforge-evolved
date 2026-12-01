@@ -363,7 +363,11 @@ def _url_validation(value: Any) -> dict[str, Any]:  # noqa: ANN401 - public meta
     text = _clean_text(value)
     if not text:
         return {"valid": True, "state": "empty"}
-    parsed = urlparse(text)
+    try:
+        parsed = urlparse(text)
+        _ = parsed.port  # urllib validates the port when it is accessed.
+    except ValueError:
+        return {"valid": False, "state": "invalid", "reason": "Use an absolute HTTP or HTTPS URL."}
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return {"valid": False, "state": "invalid", "reason": "Use an absolute HTTP or HTTPS URL."}
     if parsed.username or parsed.password:
@@ -584,7 +588,7 @@ def _add_gadget_inference_sources(s: Session, names: list[str], sources: dict[st
         )
 
 
-def _talk_venue(record: dict[str, Any], row_source: str) -> str:
+def _talk_venue(record: dict[str, Any], row_source: str, tool_url: str) -> str:
     """Return where a wiki-hosted tool's problems get reported, or "".
 
     Only the two wiki lanes have one. A Toolhub tool either names its own bug
@@ -599,7 +603,7 @@ def _talk_venue(record: dict[str, Any], row_source: str) -> str:
     it.
     """
     if row_source == SOURCE_WIKI_USERSCRIPT:
-        page = wiki_sources.wiki_source(_clean_text(record.get("url")))
+        page = wiki_sources.wiki_source(tool_url)
         return wiki_sources.talk_url(page.domain, page.title) if page is not None else ""
     if row_source == SOURCE_WIKI_GADGET:
         wikis = _values(record.get("for_wikis"))
@@ -626,6 +630,8 @@ def _derived_wiki_sources(record: dict[str, Any], row_source: str, observed: dat
     """
     derived: list[dict[str, Any]] = []
     tool_url = _clean_text(record.get("url"))
+    if not _url_validation(tool_url)["valid"]:
+        tool_url = ""
     if wikimedia_urls.user_space_javascript_page(tool_url) is not None:
         derived.append(
             {
@@ -638,7 +644,7 @@ def _derived_wiki_sources(record: dict[str, Any], row_source: str, observed: dat
     # Fill-only, so this reaches `bugtracker_url` only where nothing else
     # claimed it: a maintainer who named a tracker keeps it, and `_assemble`
     # orders every asserting source ahead of this one.
-    if venue := _talk_venue(record, row_source):
+    if venue := _talk_venue(record, row_source, tool_url):
         derived.append(
             {"payload": {"bugtracker_url": venue}, "source": SOURCE_WIKI_TALK, "url": venue, "observed": observed}
         )
