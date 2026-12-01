@@ -175,9 +175,8 @@
 {"module":"public_html.i18n.en","symbol":"parity.auditTarget","kind":"proxy_surface","node_id":"proxy_surface:schiste/toolhub-evolved:z6gwblvqbtsfyft6pihfzxo5ke","file":"public_html/i18n/en.json"}
 {"module":"public_html.i18n.en","symbol":"static.about.helpBuildBody","kind":"proxy_surface","node_id":"proxy_surface:schiste/toolhub-evolved:hxgz4uxftzzd6w7gr5sczdenmy","file":"public_html/i18n/en.json"}
 {"module":"public_html.i18n.en","symbol":"static.apiDocs.accountLinksEndpoint","kind":"proxy_surface","node_id":"proxy_surface:schiste/toolhub-evolved:hhle6lkdjpx3ravfc5vsqia37q","file":"public_html/i18n/en.json"}
-{"module":"public_html.i18n.en","symbol":"static.apiDocs.endpointCardDesc","kind":"proxy_surface","node_id":"proxy_surface:schiste/toolhub-evolved:zrjgm3bgwvt6pwhw7whhqt73j4","file":"public_html/i18n/en.json"}
 {"module":"public_html.i18n.en","symbol":"static.apiDocs.liveProxyEndpoints","kind":"proxy_surface","node_id":"proxy_surface:schiste/toolhub-evolved:e7sd6dbcloc5za4sxz4ygifhfy","file":"public_html/i18n/en.json"}
-{"module":"public_html.i18n.en","symbol":"static.apiDocs.readOnlyBoundaryBody","kind":"proxy_surface","node_id":"proxy_surface:schiste/toolhub-evolved:gr2wrexvvqww3uuz6rkzmghs4e","file":"public_html/i18n/en.json"}
+{"module":"public_html.i18n.en","symbol":"static.apiDocs.schemaBody","kind":"proxy_surface","node_id":"proxy_surface:schiste/toolhub-evolved:ks5q3nznsi2iset6loqv2qj5cy","file":"public_html/i18n/en.json"}
 {"module":"public_html.i18n.en","symbol":"static.community.upstreamChannels","kind":"proxy_surface","node_id":"proxy_surface:schiste/toolhub-evolved:het4ps2nrnw4rlnivsnss6c5dq","file":"public_html/i18n/en.json"}
 {"module":"public_html.i18n.en","symbol":"static.community.upstreamIntro","kind":"proxy_surface","node_id":"proxy_surface:schiste/toolhub-evolved:ov73r2cgixzwhc7y4havrgk34a","file":"public_html/i18n/en.json"}
 {"module":"public_html.i18n.en","symbol":"static.contribute.featureStatusDesc","kind":"proxy_surface","node_id":"proxy_surface:schiste/toolhub-evolved:tfmaon3ftcfltbnult2jnlatmq","file":"public_html/i18n/en.json"}
