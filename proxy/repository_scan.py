@@ -321,9 +321,9 @@ def _skill_tracked_paths(repo: Path, files: list[dict[str, str]]) -> tuple[str, 
         paths = tuple(path for _mode, _kind, _oid, path in _git_tree_entries(repo))
     except (RepositoryScanError, OSError):
         return None
-    # Git filenames need not be UTF-8. A lossily decoded listing cannot
-    # establish an exact inventory even if it matches the sampled filenames.
-    return None if any("\ufffd" in path for path in paths) else paths
+    # Git filenames need not be UTF-8. A listing decoded with replacement
+    # cannot prove an exact inventory from the sampled filenames.
+    return None if any("\N{REPLACEMENT CHARACTER}" in path for path in paths) else paths
 
 
 def _read_blobs(repo: Path, oids: list[str]) -> dict[str, bytes]:
