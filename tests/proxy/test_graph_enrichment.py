@@ -325,7 +325,7 @@ def test_refresh_candidates_skips_scheduled_retries_and_up_to_date_rows():
             GraphToolEnrichment(
                 tool_name="scheduled",
                 enrichment_version=graph_enrichment.ENRICHMENT_VERSION,
-                status="pending",
+                status=graph_enrichment.STATUS_ERROR,
                 next_attempt_at=utcnow() + timedelta(hours=1),
             )
         )
@@ -342,6 +342,36 @@ def test_refresh_candidates_skips_scheduled_retries_and_up_to_date_rows():
 
     assert summary["candidates"] == 0
     assert summary["requested"] == 0
+
+
+def test_refresh_candidates_retries_due_errors_and_upgrades_stale_versions(monkeypatch):
+    with db.session_scope() as s:
+        s.add_all([_canonical("retry"), _canonical("upgrade")])
+        s.add_all(
+            [
+                GraphToolEnrichment(
+                    tool_name="retry",
+                    enrichment_version=graph_enrichment.ENRICHMENT_VERSION,
+                    status=graph_enrichment.STATUS_ERROR,
+                    next_attempt_at=utcnow() - timedelta(hours=1),
+                ),
+                GraphToolEnrichment(
+                    tool_name="upgrade",
+                    enrichment_version=graph_enrichment.ENRICHMENT_VERSION - 1,
+                    status=graph_enrichment.STATUS_ENRICHED,
+                ),
+            ]
+        )
+    scheduled = []
+
+    def capture(names):
+        scheduled.extend(names)
+        return {"requested": len(names)}
+
+    monkeypatch.setattr(graph_enrichment, "refresh_tool_names", capture)
+
+    assert graph_enrichment.refresh_candidates() == {"candidates": 2, "requested": 2}
+    assert scheduled == ["retry", "upgrade"]
 
 
 def test_merge_cached_records_backfills_a_missing_scalar_facet():
@@ -435,6 +465,11 @@ def test_the_candidate_scan_never_reads_the_enrichment_payload_columns():
         event.remove(engine, "before_cursor_execute", record)
 
     assert summary["candidates"] == 0, "fixture must leave nothing due, or the repair reads facets legitimately"
+    candidate_queries = _selects_from(seen, "canonical_tool_cache", "record")
+    assert len(candidate_queries) == 1
+    candidate_query = candidate_queries[0].lower()
+    assert "left outer join graph_tool_enrichment" in candidate_query
+    assert "where" in candidate_query and "graph_tool_enrichment.next_attempt_at" in candidate_query
     for column in ("facets", "provenance", "source_timestamps", "last_error"):
         offenders = _selects_from(seen, "graph_tool_enrichment", column)
         assert not offenders, f"candidate scan read {column}: {offenders[:1]}"
