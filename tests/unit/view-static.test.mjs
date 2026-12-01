@@ -164,8 +164,13 @@ test("viewNotFound renders the 404 page", () => {
 	assert.ok(view.html.includes("Page not found"));
 });
 
-test("viewApiDocs lists sorted proxy endpoints from the API root", async () => {
-	api.apiGet.mockResolvedValue({ tools: {}, lists: {}, search: {} });
+test("viewApiDocs lists sorted Evolved endpoints from the catalog root", async () => {
+	api.apiGet.mockResolvedValue({
+		"/v1/catalog/ui/home/": "Home",
+		"/v1/catalog/lists/": "Lists",
+		"/v1/catalog/search/tools/": "Search",
+		"/api/crawler/urls/": "Crawler"
+	});
 	const view = await S.viewApiDocs();
 	assert.deepEqual(api.apiGet.mock.calls[0], ["/"]);
 	assert.equal(view.title, "API documentation — Toolhub");
@@ -175,7 +180,8 @@ test("viewApiDocs lists sorted proxy endpoints from the API root", async () => {
 	assert.equal(typeof view.mount, "function");
 	assert.ok(view.html.includes("data-api-explorer"));
 	assert.ok(view.html.includes('data-api-endpoint="search-tools"'));
-	assert.ok(view.html.includes("/api/crawler/urls/"));
+	assert.ok(!view.html.includes("/api/crawler/urls/"));
+	assert.ok(view.html.includes("/v1/catalog/schema/"));
 	assert.ok(view.html.includes("Try read-only endpoints"));
 	assert.ok(view.html.includes("toolinfo JSON Schema"));
 	assert.ok(view.html.includes("toolinfo.json schema"));
@@ -185,11 +191,17 @@ test("viewApiDocs lists sorted proxy endpoints from the API root", async () => {
 	assert.ok(view.html.includes("Revision diffs and JSON Patch operations"));
 	assert.ok(view.html.includes("<code>jsondiff</code> operations"));
 	assert.ok(view.html.includes("<code>application/json-patch+json</code> operations"));
-	assert.ok(view.html.includes("GET /api/tools/{name}/revisions/{id}/diff/{other_id}/"));
+	assert.ok(view.html.includes("GET https://toolhub.wikimedia.org/api/tools/{name}/revisions/{id}/diff/{other_id}/"));
 	assert.ok(view.html.includes("&quot;op&quot;: &quot;replace&quot;"));
 	assert.ok(view.html.includes("&quot;path&quot;: &quot;/keywords/1&quot;"));
-	assert.ok(view.html.indexOf("<code>GET /api/lists/</code>") < view.html.indexOf("<code>GET /api/search/</code>"));
-	assert.ok(view.html.indexOf("<code>GET /api/search/</code>") < view.html.indexOf("<code>GET /api/tools/</code>"));
+	assert.ok(
+		view.html.indexOf("<code>GET /v1/catalog/lists/</code>") <
+			view.html.indexOf("<code>GET /v1/catalog/search/tools/</code>")
+	);
+	assert.ok(
+		view.html.indexOf("<code>GET /v1/catalog/search/tools/</code>") <
+			view.html.indexOf("<code>GET /v1/catalog/ui/home/</code>")
+	);
 });
 
 test("viewApiDocs shows the unavailable placeholder when the root cannot be read", async () => {

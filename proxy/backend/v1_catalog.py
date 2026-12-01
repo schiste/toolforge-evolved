@@ -15,6 +15,7 @@ from backend import (
     authz,
     catalog_projection,
     catalog_read,
+    catalog_schema,
     db,
     tool_assets,
     wiki_user_script_edits,
@@ -55,7 +56,16 @@ def v1_catalog_health() -> Response:
     return _local_json(catalog_read.replica_status())
 
 
-@v1_catalog_bp.route("/v1/catalog/", defaults={"path": ""})
+@v1_catalog_bp.get("/v1/catalog/")
+def v1_catalog_index() -> Response:
+    """List the stable, concrete public catalog read routes."""
+    return _local_json(catalog_schema.endpoint_index())
+
+
+@v1_catalog_bp.get("/v1/catalog/schema/", strict_slashes=False)
+def v1_catalog_schema() -> Response:
+    """Serve the Evolved read contract independently of upstream availability."""
+    return _local_json(catalog_schema.OPENAPI)
 @v1_catalog_bp.route("/v1/catalog/<path:path>")
 def v1_catalog_read(path: str) -> Response:  # noqa: PLR0911 - explicit compatibility route dispatch
     """Serve Toolhub-compatible reads without network I/O on the request path."""
@@ -78,7 +88,7 @@ def v1_catalog_read(path: str) -> Response:  # noqa: PLR0911 - explicit compatib
         payload = catalog_read.list_payload(parts[1])
         return _local_json(payload) if payload is not None else common.deny(common.HTTP_NOT_FOUND, "list not found")
 
-    # Non-catalog compatibility surfaces (schema, crawler runs, audit history,
+    # Non-catalog compatibility surfaces (crawler runs, audit history,
     # revisions) may still be rendered by the SPA. They are served only when a
     # scheduled job has persisted the exact response; a miss never reaches out.
     query = request.query_string.decode()

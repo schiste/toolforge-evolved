@@ -38,30 +38,27 @@ test("endpoint definitions cover the curated anonymous read surface", () => {
 	assert.deepEqual(
 		API_EXPLORER_ENDPOINTS.map((endpoint) => endpoint.pathTemplate),
 		[
-			"/api/search/tools/",
-			"/api/tools/{name}/",
+			"/v1/catalog/search/tools/",
+			"/v1/catalog/tools/{name}/",
 			"/v1/people/tools/{name}/",
-			"/api/tools/{name}/revisions/",
-			"/api/lists/",
-			"/api/recent/",
-			"/api/crawler/urls/",
-			"/api/schema/"
+			"/v1/catalog/lists/",
+			"/v1/catalog/recent/",
+			"/v1/catalog/health/",
+			"/v1/catalog/schema/"
 		]
 	);
 });
 
 test("buildExplorerRequest encodes path parameters and query strings", () => {
-	const endpoint = mustEndpoint("tool-revisions");
-	const request = buildExplorerRequest(endpoint, { name: "Foo/Bar & Baz", page_size: "7" });
-	assert.equal(request.method, "GET");
-	assert.equal(request.path, "/api/tools/Foo%2FBar%20%26%20Baz/revisions/?page_size=7");
-	assert.equal(request.proxyUrl, request.path);
-	assert.equal(
-		request.canonicalUrl,
-		"https://toolhub.wikimedia.org/api/tools/Foo%2FBar%20%26%20Baz/revisions/?page_size=7"
-	);
-	assert.match(request.curlProxy, /curl -H 'Accept: application\/json' '\/api\/tools\//);
-	assert.match(request.fetchExample, /fetch\("\/api\/tools\/Foo%2FBar%20%26%20Baz\/revisions\/\?page_size=7"/);
+	const tool = buildExplorerRequest(mustEndpoint("tool-detail"), { name: "Foo/Bar & Baz" });
+	assert.equal(tool.method, "GET");
+	assert.equal(tool.path, "/v1/catalog/tools/Foo%2FBar%20%26%20Baz/");
+	assert.equal(tool.proxyUrl, tool.path);
+	assert.equal(tool.canonicalUrl, "https://toolhub.wikimedia.org/api/tools/Foo%2FBar%20%26%20Baz/");
+	assert.ok(tool.curlProxy.endsWith(`'${new URL(tool.path, window.location.origin).href}'`));
+	assert.ok(tool.fetchExample.includes(`fetch("${tool.path}"`));
+	const search = buildExplorerRequest(mustEndpoint("search-tools"), { q: "MCP & Wikimedia", page_size: "7" });
+	assert.equal(search.path, "/v1/catalog/search/tools/?q=MCP+%26+Wikimedia&page_size=7");
 });
 
 test("buildExplorerRequest keeps Evolved endpoints same-origin", () => {
@@ -73,7 +70,10 @@ test("buildExplorerRequest keeps Evolved endpoints same-origin", () => {
 });
 
 test("buildExplorerRequest uses defaults and reports missing required path fields", () => {
-	assert.equal(buildExplorerRequest(mustEndpoint("search-tools")).path, "/api/search/tools/?q=wikidata&page_size=5");
+	assert.equal(
+		buildExplorerRequest(mustEndpoint("search-tools")).path,
+		"/v1/catalog/search/tools/?q=wikidata&page_size=5"
+	);
 	assert.throws(() => buildExplorerRequest(mustEndpoint("tool-detail"), { name: "" }), /Tool name is required/);
 });
 
@@ -97,7 +97,7 @@ test("runExplorerRequest returns status, safe headers, timing, and formatted bod
 		now += 25;
 		return now;
 	});
-	assert.deepEqual(fetcher.mock.calls[0], ["/api/recent/?page_size=2"]);
+	assert.deepEqual(fetcher.mock.calls[0], ["/v1/catalog/recent/?page_size=2"]);
 	assert.equal(result.ok, true);
 	assert.equal(result.status, 200);
 	assert.equal(result.durationMs, 25);
@@ -150,7 +150,7 @@ test("mounted explorer submits forms, announces output, and updates examples", a
 	assert.match(status.textContent, /returned 200 OK/);
 	assert.equal(output.getAttribute("tabindex"), "0");
 	assert.match(output.textContent, /"ok": true/);
-	assert.equal(fetcher.mock.calls[0][0], "/api/tools/Tool%2FWith%20Space/");
+	assert.equal(fetcher.mock.calls[0][0], "/v1/catalog/tools/Tool%2FWith%20Space/");
 	assert.deepEqual(fetcher.mock.calls[0][1].headers, { Accept: "application/json" });
 	assert.ok(fetcher.mock.calls[0][1].signal instanceof AbortSignal);
 });
