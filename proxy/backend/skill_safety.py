@@ -40,6 +40,18 @@ _REMOTE_EXECUTION = re.compile(
     r"\b(?:curl|wget|Invoke-WebRequest)\b[^\n|]{0,800}\|\s*(?:/bin/)?(?:ba|da|z|k)?sh\b", re.IGNORECASE
 )
 _ACTIVE_MARKUP = re.compile(r"<\s*script\b|\bon(?:load|error)\s*=|\bjavascript\s*:", re.IGNORECASE)
+_SENSITIVE_READ = re.compile(
+    r"\b(?:os\.(?:getenv\s*\(|environ\s*(?:\[|\.get\s*\())|process\.env\s*(?:\.|\[)|dotenv_values\s*\()|"
+    r"\b(?:open|Path|readFile(?:Sync)?)\s*\(\s*['\"][^'\"\n]{0,300}"
+    r"(?:\.env(?:\.[\w.-]{1,60})?|id_(?:rsa|ed25519)|credentials\.json)['\"]"
+)
+_HTTP_WRITE_DATA = re.compile(
+    r"\b(?:requests|httpx)\s*\.\s*(?:post|put|patch)\s*\([^;()]{0,800}?\b(?:data|json|files)\s*=(?!=)"
+    r"|\baxios\s*\.\s*(?:post|put|patch)\s*\("
+    r"|\bfetch\s*\([^;()]{0,800}?\b(?:method\s*:\s*['\"](?:POST|PUT|PATCH)['\"][^;()]{0,800}?\bbody\s*:"
+    r"|body\s*:[^;()]{0,800}?\bmethod\s*:\s*['\"](?:POST|PUT|PATCH)['\"])",
+    re.IGNORECASE,
+)
 _CODE_SUFFIXES = frozenset(
     {".bash", ".cjs", ".js", ".jsx", ".mjs", ".php", ".pl", ".ps1", ".py", ".rb", ".sh", ".ts", ".tsx", ".zsh"}
 )
@@ -162,6 +174,14 @@ def _text_findings(path: str, suffix: str, text: str) -> list[Finding]:
                 findings.append({"rule": rule, "path": path, "line": line_number})
                 seen.add(rule)
         previous_line = line if line.strip() else ""
+    if is_code and _SENSITIVE_READ.search(text) and (sink := _HTTP_WRITE_DATA.search(text)):
+        findings.append(
+            {
+                "rule": "sensitive_read_with_http_write",
+                "path": path,
+                "line": text.count("\n", 0, sink.start()) + 1,
+            }
+        )
     return findings
 
 
