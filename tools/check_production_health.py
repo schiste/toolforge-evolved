@@ -75,8 +75,8 @@ def p95_from_buckets(buckets: dict[str, float], count: float) -> float | None:
     return next((bound for bound, cumulative in bounds if count and cumulative >= target), None)
 
 
-def _route_error_counts(entries: object) -> dict[tuple[str, str], int] | None:
-    """Index a valid route-error breakdown, or return None for malformed state."""
+def _route_counts(entries: object) -> dict[tuple[str, str], int] | None:
+    """Index a valid per-route counter breakdown, or return None for malformed state."""
     if not isinstance(entries, list):
         return None
     counts = {}
@@ -101,7 +101,7 @@ def _route_error_counts(entries: object) -> dict[tuple[str, str], int] | None:
     return counts
 
 
-def _format_route_errors(counts: dict[tuple[str, str], int]) -> list[dict[str, Any]]:
+def _format_route_counts(counts: dict[tuple[str, str], int]) -> list[dict[str, Any]]:
     """Render deterministic route-error rows, largest count first."""
     return [
         {"method": method, "route": route, "count": count}
@@ -121,7 +121,15 @@ def summarize_metrics(samples: list[Sample]) -> dict[str, Any]:
             continue
         key = (sample.labels.get("method", "UNKNOWN"), sample.labels.get("route", "<unknown>"))
         route_error_counts[key] = route_error_counts.get(key, 0) + int(sample.value)
-    server_errors_by_route = _format_route_errors(route_error_counts)
+    server_errors_by_route = _format_route_counts(route_error_counts)
+    slow_routes = [sample for sample in samples if sample.name == "toolhub_http_requests_over_500ms_total"]
+    slow_requests_by_route = (
+        _format_route_counts(
+            {(sample.labels["method"], sample.labels["route"]): int(sample.value) for sample in slow_routes}
+        )
+        if slow_routes
+        else None
+    )
     count = next(
         (sample.value for sample in samples if sample.name == "toolhub_http_request_duration_seconds_count"),
         0.0,
@@ -150,6 +158,7 @@ def summarize_metrics(samples: list[Sample]) -> dict[str, Any]:
         "serverErrorTotal": server_errors,
         "serverErrorsByRoute": server_errors_by_route,
         "serverErrorsByRouteSource": "lifetime",
+        "slowRequestsByRoute": slow_requests_by_route,
         "serverErrorShare": server_errors / request_total if request_total else 0.0,
         "p95UpperBoundSeconds": p95,
         "processUptimeSeconds": uptime,
@@ -180,8 +189,29 @@ def save_window_state(path: Path, metrics: dict[str, Any], baselines: dict[str, 
     remembered = ("requestTotal", "serverErrorTotal", "processUptimeSeconds", "latencyBuckets", "durationCount")
     updated[worker] = {key: metrics[key] for key in remembered}
     updated[worker]["serverErrorsByRoute"] = metrics.get("serverErrorsByRoute", [])
+    updated[worker]["slowRequestsByRoute"] = metrics.get("slowRequestsByRoute")
     kept = dict(list(updated.items())[-MAX_TRACKED_WORKERS:])
     path.write_text(json.dumps({"workers": kept}) + "\n", encoding="utf-8")
+
+
+def _route_window(
+    current: object, previous: object, *, source: str, totals: tuple[int, int] | None = None
+) -> tuple[object, str]:
+    current_counts = _route_counts(current)
+    if current_counts is None or (totals is not None and sum(current_counts.values()) != totals[0]):
+        return current, "unavailable" if current is None else "lifetime"
+    if source != "interval":
+        return current, source
+    previous_counts = _route_counts(previous)
+    if (
+        previous_counts is None
+        or (totals is not None and sum(previous_counts.values()) != totals[1])
+        or any(current_counts.get(key, 0) < count for key, count in previous_counts.items())
+    ):
+        return current, "lifetime"
+    return _format_route_counts(
+        {key: count - previous_counts.get(key, 0) for key, count in current_counts.items()}
+    ), source
 
 
 def apply_window(metrics: dict[str, Any], baselines: dict[str, Any]) -> dict[str, Any]:
@@ -221,7 +251,9 @@ def apply_window(metrics: dict[str, Any], baselines: dict[str, Any]) -> dict[str
     samples = metrics.get("durationCount") or 0.0
     previous = baselines.get(metrics.get("workerId"))
     source = "lifetime"
+    slow_routes = metrics.get("slowRequestsByRoute")
     route_source = "lifetime"
+    slow_source = "unavailable" if slow_routes is None else "lifetime"
     if isinstance(previous, dict):
         prior_requests = previous.get("requestTotal") or 0
         prior_errors = previous.get("serverErrorTotal") or 0
@@ -233,24 +265,10 @@ def apply_window(metrics: dict[str, Any], baselines: dict[str, Any]) -> dict[str
             or (uptime is not None and prior_uptime is not None and uptime < prior_uptime)
         )
         source = "restart" if restarted else "interval"
-        current_route_errors = _route_error_counts(server_errors_by_route)
-        if current_route_errors is not None and sum(current_route_errors.values()) == errors:
-            if restarted:
-                route_source = "restart"
-            else:
-                previous_route_errors = _route_error_counts(previous.get("serverErrorsByRoute"))
-                if (
-                    previous_route_errors is not None
-                    and sum(previous_route_errors.values()) == prior_errors
-                    and all(current_route_errors.get(key, 0) >= count for key, count in previous_route_errors.items())
-                ):
-                    route_source = "interval"
-                    route_delta = {
-                        key: count - previous_route_errors.get(key, 0)
-                        for key, count in current_route_errors.items()
-                        if count > previous_route_errors.get(key, 0)
-                    }
-                    server_errors_by_route = _format_route_errors(route_delta)
+        server_errors_by_route, route_source = _route_window(
+            server_errors_by_route, previous.get("serverErrorsByRoute"), source=source, totals=(errors, prior_errors)
+        )
+        slow_routes, slow_source = _route_window(slow_routes, previous.get("slowRequestsByRoute"), source=source)
         if not restarted:
             requests -= prior_requests
             errors -= prior_errors
@@ -261,6 +279,8 @@ def apply_window(metrics: dict[str, Any], baselines: dict[str, Any]) -> dict[str
         **metrics,
         "windowServerErrorsByRoute": server_errors_by_route,
         "windowServerErrorsByRouteSource": route_source,
+        "windowSlowRequestsByRoute": slow_routes,
+        "windowSlowRequestsByRouteSource": slow_source,
         "windowRequestTotal": requests,
         "windowServerErrorTotal": errors,
         "windowServerErrorShare": errors / requests if requests else 0.0,
@@ -320,6 +340,7 @@ def collect(base_url: str, *, timeout: float) -> dict[str, Any]:
             "serverErrorTotal": 0,
             "serverErrorsByRoute": [],
             "serverErrorsByRouteSource": "unavailable",
+            "slowRequestsByRoute": None,
             "serverErrorShare": 0.0,
             "p95UpperBoundSeconds": None,
             "processUptimeSeconds": None,
