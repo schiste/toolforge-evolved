@@ -263,6 +263,38 @@ def test_a_count_the_host_declined_does_not_erase_the_one_it_gave_before(monkeyp
     assert _row().contributor_count == 42
 
 
+@pytest.mark.parametrize("transport_failure", [True, False])
+def test_a_count_failure_preserves_facts_and_does_not_abort_the_sweep(monkeypatch, transport_failure):
+    with db.session_scope() as s:
+        s.add(
+            RepositoryHostMetadata(
+                url_hash=lane.url_hash(GITHUB_URL), repository_url=GITHUB_URL, contributor_count=42
+            )
+        )
+    monkeypatch.setattr(lane, "candidates", lambda _limit: [GITHUB_URL, CODEBERG_URL])
+
+    def fetch(_session, url, **_kwargs):
+        if "/contributors" in url:
+            if transport_failure:
+                raise lane.requests.ConnectionError("private fixture diagnostic")
+            return _resp(body=b"invalid JSON")
+        if "/commits" in url:
+            return _resp(headers={"link": '<https://x?page=450>; rel="last"'}, body=b"[{}]")
+        return _resp(body=PROJECT_BODY)
+
+    _install(monkeypatch, fetch)
+    summary = lane.run()
+
+    assert summary["fetched"] == 2
+    assert summary["errors"] == 0
+    assert summary["countErrors"] == 1
+    assert "repository count unavailable" in summary["sampleErrors"][0]
+    assert "private fixture diagnostic" not in summary["sampleErrors"][0]
+    github = _row()
+    assert (github.contributor_count, github.commit_count, github.star_count) == (42, 450, 12)
+    assert _row(CODEBERG_URL).status == lane.STATUS_CURRENT
+
+
 # --- verdicts ----------------------------------------------------------------
 
 
