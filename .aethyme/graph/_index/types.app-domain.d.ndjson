@@ -2,6 +2,7 @@
 {"module":"types.app-domain.d","symbol":"AccountToolRelationship","kind":"interface","node_id":"interface:schiste/toolhub-evolved:wytt7kp4g56mucnzip5ydomnbm","file":"types/app-domain.d.ts"}
 {"module":"types.app-domain.d","symbol":"AuthorObj","kind":"interface","node_id":"interface:schiste/toolhub-evolved:7jy534sqqj4fmcujd673umxnaa","file":"types/app-domain.d.ts"}
 {"module":"types.app-domain.d","symbol":"AuthorVerificationBadge","kind":"interface","node_id":"interface:schiste/toolhub-evolved:rvf7dabqillda63ogaicdon4vq","file":"types/app-domain.d.ts"}
+{"module":"types.app-domain.d","symbol":"CatalogSkillArtifact","kind":"interface","node_id":"interface:schiste/toolhub-evolved:7vvnn6w5nwqxr7vplcb326poq4","file":"types/app-domain.d.ts"}
 {"module":"types.app-domain.d","symbol":"GraphEdge","kind":"interface","node_id":"interface:schiste/toolhub-evolved:3fspnvtup7cva4uo2fdtkyeyua","file":"types/app-domain.d.ts"}
 {"module":"types.app-domain.d","symbol":"GraphNode","kind":"interface","node_id":"interface:schiste/toolhub-evolved:knx3q46pfq5xg6yeaz3n4riwby","file":"types/app-domain.d.ts"}
 {"module":"types.app-domain.d","symbol":"LocalizedUrl","kind":"interface","node_id":"interface:schiste/toolhub-evolved:udhcl2fyuyhwhabuvxlwtcgqwi","file":"types/app-domain.d.ts"}

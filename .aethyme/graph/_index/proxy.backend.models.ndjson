@@ -64,6 +64,11 @@
 {"module":"proxy.backend.models","symbol":"SYNC_EVOLVED_REAL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:woufkpfzvu2ukcqiphtmyz3n3y","file":"proxy/backend/models.py"}
 {"module":"proxy.backend.models","symbol":"SYNC_LOCAL_DRAFT","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ifkucjbcp53d5nscn5ui2jtbjm","file":"proxy/backend/models.py"}
 {"module":"proxy.backend.models","symbol":"SYNC_OFFICIAL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ib7mb2yi5vpc5yvkvp426jwnni","file":"proxy/backend/models.py"}
+{"module":"proxy.backend.models","symbol":"SkillPublication","kind":"class","node_id":"class:schiste/toolhub-evolved:eoogsde6cvtn6z7i5peyqenb3e","file":"proxy/backend/models.py"}
+{"module":"proxy.backend.models","symbol":"SkillRelatedTool","kind":"class","node_id":"class:schiste/toolhub-evolved:g7wu77igm3h6twvc6y57gkafpq","file":"proxy/backend/models.py"}
+{"module":"proxy.backend.models","symbol":"SkillReviewEvent","kind":"class","node_id":"class:schiste/toolhub-evolved:tmft3fmrtiz3f7zazx2tpepxaq","file":"proxy/backend/models.py"}
+{"module":"proxy.backend.models","symbol":"SkillSnapshot","kind":"class","node_id":"class:schiste/toolhub-evolved:v5vz4ksykcafsmlvpowmredbpe","file":"proxy/backend/models.py"}
+{"module":"proxy.backend.models","symbol":"SkillSnapshotFile","kind":"class","node_id":"class:schiste/toolhub-evolved:bgnwnjhgfkixxc5lggunm5kk4m","file":"proxy/backend/models.py"}
 {"module":"proxy.backend.models","symbol":"SourceAnalysisReport","kind":"class","node_id":"class:schiste/toolhub-evolved:uzyjvz7gsm3weeuwwa2ah2wyky","file":"proxy/backend/models.py"}
 {"module":"proxy.backend.models","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:iyybjou6y6aovc2xuraythfmym","file":"proxy/backend/models.py"}
 {"module":"proxy.backend.models","symbol":"Text","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:33idlhmaqatpd2uqofbavpkcbq","file":"proxy/backend/models.py"}
