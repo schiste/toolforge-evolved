@@ -46,21 +46,15 @@ keep_for() {
 	esac
 }
 
-# Prepare the new archive before evicting any retained logs. A failed
-# compression must leave the live inode and previous generations intact.
+# Compression and retention moves happen after the live inode is truncated.
+# Keep the raw snapshot under a stable private name so the next run retries it.
 archive=
 trap '[ -z "$archive" ] || rm -f -- "$archive"' EXIT
 trap 'exit 1' HUP INT TERM
 
-rotate_one() {
-	log="$1"
-	name="$(basename "$log")"
-	keep="$(keep_for "$name")"
-	size="$(wc -c <"$log" | tr -d ' ')"
-	[ "$size" -ge "$MAX_BYTES" ] || return 0
-
+publish_pending() {
 	archive="$(mktemp "$log.rotate.XXXXXX")"
-	gzip -c -- "$log" >"$archive"
+	gzip -c -- "$pending" >"$archive"
 	i=$((keep - 1))
 	while [ "$i" -ge 1 ]; do
 		if [ -f "$log.$i.gz" ]; then
@@ -70,7 +64,26 @@ rotate_one() {
 	done
 	mv -- "$archive" "$log.1.gz"
 	archive=
+	rm -- "$pending"
+}
+
+rotate_one() {
+	log="$1"
+	name="$(basename "$log")"
+	keep="$(keep_for "$name")"
+	pending="$log.rotate-pending"
+	if [ -f "$pending" ]; then
+		publish_pending
+	fi
+	size="$(wc -c <"$log")"
+	[ "$size" -ge "$MAX_BYTES" ] || return 0
+
+	archive="$(mktemp "$log.rotate.XXXXXX")"
+	cp -- "$log" "$archive"
+	mv -- "$archive" "$pending"
 	: >"$log"
+	archive=
+	publish_pending
 	rotated=$((rotated + 1))
 	echo "rotate-logs: rotated $name ($size bytes), keeping $keep generations"
 }
