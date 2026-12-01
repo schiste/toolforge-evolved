@@ -331,7 +331,7 @@ def v1_me_wiki_user_scripts() -> Response:
             projection_record = (
                 projection_row.effective_record
                 if projection_row is not None
-                and projection_row.projection_version == catalog_projection.PROJECTION_VERSION
+                and projection_row.projection_version in catalog_projection.READABLE_PROJECTION_VERSIONS
                 and isinstance(projection_row.effective_record, dict)
                 else None
             )

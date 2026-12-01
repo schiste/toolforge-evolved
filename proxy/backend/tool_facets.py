@@ -186,8 +186,10 @@ MAX_VALUE_RESULTS = 500
 DEFAULT_VALUE_RESULTS = 100
 
 
-def facet_value_counts(s: Session, field_name: str, *, limit: int = DEFAULT_VALUE_RESULTS) -> list[dict[str, Any]]:
-    """Top values of one field by tool adoption.
+def facet_value_counts(
+    s: Session, field_name: str, *, limit: int = DEFAULT_VALUE_RESULTS, value: str | None = None
+) -> list[dict[str, Any]]:
+    """Top values of one field by tool adoption, optionally restricted to an exact value.
 
     Bounded: `dependency` alone spans every package across six ecosystems,
     and this feeds unauthenticated responses and LLM context windows. Callers
@@ -200,12 +202,14 @@ def facet_value_counts(s: Session, field_name: str, *, limit: int = DEFAULT_VALU
     if clean not in _VALID_FIELDS:
         return []
     capped = max(1, min(MAX_VALUE_RESULTS, int(limit or DEFAULT_VALUE_RESULTS)))
+    tool_count = func.count(func.distinct(CatalogFacetValue.tool_name))
+    counts = select(CatalogFacetValue.value, tool_count).where(CatalogFacetValue.field == clean)
+    if value is not None:
+        counts = counts.where(CatalogFacetValue.value == value.strip().casefold())
     rows = s.execute(
-        select(CatalogFacetValue.value, func.count(func.distinct(CatalogFacetValue.tool_name)))
-        .where(CatalogFacetValue.field == clean)
-        .group_by(CatalogFacetValue.value)
+        counts.group_by(CatalogFacetValue.value)
         .order_by(
-            func.count(func.distinct(CatalogFacetValue.tool_name)).desc(),
+            tool_count.desc(),
             CatalogFacetValue.value,
         )
         .limit(capped)

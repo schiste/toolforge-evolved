@@ -406,7 +406,8 @@ const CATALOG_SOURCE_LABELS = {
 	verified_wiki_user_script_owner: "Verified user-script owner curation",
 	wiki_gadget_definition: "Wiki gadget definition",
 	llm_inference: "Inferred from source code",
-	wiki_talk_page: "Wiki talk page"
+	wiki_talk_page: "Wiki talk page",
+	catalog_title_keyword: "Keyword inferred from the catalog title"
 };
 
 /** @param {unknown} value @returns {string} */
