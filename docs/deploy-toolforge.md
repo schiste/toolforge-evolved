@@ -147,16 +147,38 @@ catalog database; serving an MCP request never contacts Toolhub. Browser visitor
 who open `/mcp` with GET receive a JSON 405 response pointing to the public setup
 guide at `/mcp-server`.
 
-The Skills extension declares `io.modelcontextprotocol/skills` and implements
-`skills/list`, `skills/get`, `resources/list`, and `resources/read`. Skills are
-separate from the existing `tools/list` response and are keyed by their full
-resource URI, so one repository may publish several skills and two repositories
-may publish the same skill name. `skills/list` and `skills/get` return the
-manifest, frontmatter, source/provenance metadata, projects, review state, and
-resource digests without fetching content. `resources/read` is lazy and serves
-only bytes already present in the local resource cache; a manifest without a
-cached body is intentionally reported as unavailable rather than fetched from a
-repository during a web request.
+The Skills extension declares `io.modelcontextprotocol/skills`. Search for
+published skills in Browse Skills, `GET /v1/catalog/artifacts/?artifact_type=skill`,
+or the MCP `search_tools` result. Tool records can also link to a published
+skill. Copy its full resource URI into `skills/get` to read provenance and the
+file manifest, then call `resources/read` separately for each needed file. The
+URI pins the digest, so a repository can publish several skills and multiple
+repositories can use the same name. The provider serves approved bytes from the
+local database and performs no upstream fetch during an MCP request.
+
+### Review and publish a third-party skill
+
+The repository-analysis worker records risk signals for discoveries, including
+instructions or scripts that appear to send local content or credentials to an
+external destination. Use the same commit and source reported by the worker to
+review the entire bundle in a local clone. Static checks can miss harmful
+behavior. Approval applies to the exact digest you reviewed.
+
+```bash
+python proxy/publish_skill.py --repo-dir "$skill_checkout" --root "$skill_root" \
+  --source "$skill_source" --revision "$skill_revision" --check-only
+```
+
+Use the full commit SHA for `skill_revision` and supply the clone's origin for
+`skill_source`. The command prints the digest, result and any redacted findings.
+With `TOOLHUB_DB_URL` configured for the intended environment, repeat the command
+with `--approve-digest "$skill_digest" --reviewer "$skill_reviewer"` in place
+of `--check-only`. Add `--tool "$tool_name"` once per catalog tool the skill
+should link to. A staged or quarantined update leaves the last approved version
+available. To remove an approved version from discovery and resource reads, use
+`--withdraw-digest "$skill_digest" --reviewer "$skill_reviewer"` with the
+published revision and source. Replaying a deployment cannot revive the
+withdrawn digest.
 
 **Testing conformance locally:**
 
