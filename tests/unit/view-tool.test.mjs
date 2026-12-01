@@ -103,13 +103,25 @@ function hasExactMetadataUrl(html, expectedUrl) {
 	});
 }
 
-async function mountedDetailHtml(view, name, assertMounted) {
+async function mountedDetailHtml(view, name) {
+	// Load the mock factories before the mount starts its scheduler.
+	await Promise.all([
+		import("../../public_html/lib/core/similarity.js"),
+		import("../../public_html/lib/core/graph.js"),
+		import("../../public_html/lib/organisms/force-graph.js"),
+		import("../../public_html/lib/organisms/quickview.js")
+	]);
 	const originalIdleCallback = Object.getOwnPropertyDescriptor(window, "requestIdleCallback");
 	const originalRequestAnimationFrame = window.requestAnimationFrame;
 	const originalPath = window.location.pathname;
-	window.requestIdleCallback = (callback) =>
-		setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 0 }), 0);
-	window.requestAnimationFrame = (callback) => setTimeout(() => callback(performance.now()), 0);
+	window.requestIdleCallback = (callback) => {
+		callback({ didTimeout: false, timeRemaining: () => 0 });
+		return 0;
+	};
+	window.requestAnimationFrame = (callback) => {
+		callback(performance.now());
+		return 0;
+	};
 	try {
 		window.history.replaceState({}, "", `/tools/${name}`);
 		document.body.innerHTML = view.html;
@@ -120,9 +132,9 @@ async function mountedDetailHtml(view, name, assertMounted) {
 		} finally {
 			vi.useRealTimers();
 		}
-		// Only the primary-paint delay needs fake time. The lazy modules can now
-		// resolve on real timers while the test waits for this view's mount.
-		await vi.waitFor(assertMounted, { timeout: 2000 });
+		// The secondary panels load through chained dynamic imports. Let those
+		// finish after restoring real timers before asserting on the mounted DOM.
+		await vi.dynamicImportSettled();
 		return document.body.innerHTML;
 	} finally {
 		window.history.replaceState({}, "", originalPath);
@@ -649,7 +661,7 @@ test("viewTool renders per-field lang attributes from Toolhub language metadata"
 	assert.ok(r.html.includes('<h1 class="toolpage__title" dir="auto" lang="fr">Outil</h1>'));
 	assert.ok(r.html.includes('<p class="toolpage__subtitle" dir="auto" lang="fr">Sous-titre</p>'));
 	assert.ok(r.html.includes('<div class="prose" dir="auto" lang="fr"><p>Une description en français.</p></div>'));
-	const mountedHtml = await mountedDetailHtml(r, "outil", () => assert.ok(document.querySelector(".related__title")));
+	const mountedHtml = await mountedDetailHtml(r, "outil");
 	assert.ok(mountedHtml.includes('class="related__title"'));
 	assert.ok(mountedHtml.includes('dir="auto" lang="fr">Voisin</button>'));
 });
@@ -713,7 +725,7 @@ test("viewTool full (signed in, rich fields, related + ego graph)", async () => 
 	assert.ok(!r.html.includes("thanks__agg"));
 	assert.ok(!r.html.includes("views experimental"));
 	assert.ok(!r.html.includes("Usage <span"));
-	const mountedHtml = await mountedDetailHtml(r, "full", () => assert.ok(h.forceGraph.mock.calls.length > 0));
+	const mountedHtml = await mountedDetailHtml(r, "full");
 	assert.ok(mountedHtml.includes("Related tools"));
 	assert.ok(mountedHtml.includes("Neighborhood"));
 });
@@ -1317,7 +1329,8 @@ test("mount: builds the force graph when an ego graph is present", async () => {
 	h.egoGraph.mockResolvedValue({ nodes: [{ id: "g" }, { id: "a" }, { id: "b" }], edges: [] });
 	h.forceGraph.mockReturnValue({ handle: true });
 	const r = await tool.viewTool("g");
-	await mountedDetailHtml(r, "g", () => assert.ok(h.forceGraph.mock.calls.length > 0));
+	await mountedDetailHtml(r, "g");
+	assert.ok(h.forceGraph.mock.calls.length > 0);
 	const [target, ego, opts] = h.forceGraph.mock.calls.at(-1);
 	assert.equal(target.id, "ego-canvas");
 	assert.deepEqual(ego.nodes.length, 3);
