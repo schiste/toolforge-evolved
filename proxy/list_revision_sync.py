@@ -25,7 +25,7 @@ def main() -> int:
     per revision, which is why this runs here rather than while a page renders.
 
     New revisions take priority. Transient failures are eligible for another
-    attempt after a cooldown while they remain in the recent-changes replica.
+    attempt after a cooldown during a revision's first week.
     """
 
     def body() -> None:
