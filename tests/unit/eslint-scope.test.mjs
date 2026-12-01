@@ -9,11 +9,16 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { test } from "vitest";
+import { beforeAll, test } from "vitest";
 import { ESLint } from "eslint";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const eslint = new ESLint({ cwd: ROOT });
+
+// Import ESLint's configuration and plugins before checking individual paths.
+beforeAll(async () => {
+	await eslint.calculateConfigForFile("public_html/main.js");
+}, 30_000);
 
 test("a broker worktree's copy of the app is not linted as if it were ours", async () => {
 	// Every worktree is a full checkout of this same repo at another session's

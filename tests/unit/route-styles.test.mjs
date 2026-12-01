@@ -158,7 +158,8 @@ test("every stylesheet the router prefetches exists", () => {
 	}
 });
 
-test("the router's prefetch map and the views agree on every route stylesheet", async () => {
+// On a cold coverage run this imports and instruments every view module.
+test("the router's prefetch map and the views agree on every route stylesheet", { timeout: 30_000 }, async () => {
 	const declared = await declaredByViews();
 	for (const [href, module] of declared) {
 		assert.equal(
