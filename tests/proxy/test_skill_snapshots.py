@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 import publish_skill
-from backend import db, skill_snapshots
+from backend import db, skill_safety, skill_snapshots
 from backend.models import SkillReviewEvent, SkillSnapshot, SkillSnapshotFile
 
 SOURCE = "https://git.example/group/repo"
@@ -92,6 +92,25 @@ def test_refused_candidates_never_replace_approval_or_persist_secret_bytes(datab
     with db.session_scope() as session:
         assert len(list(session.scalars(select(SkillSnapshot)))) == 1
         assert len(list(session.scalars(select(SkillSnapshotFile)))) == 1
+
+
+def test_policy_upgrade_requires_new_approval_for_public_reads(database, monkeypatch):
+    approved = bundle()
+    uri, digest = approved.snapshot.uri, approved.snapshot.digest
+    assert apply(approved, digest) == "approved"
+
+    monkeypatch.setattr(skill_safety, "POLICY_VERSION", "next-policy")
+    refreshed = bundle()
+    assert apply(refreshed) == "staged"
+    with db.session_scope() as session:
+        assert not skill_snapshots.public_artifacts(session)
+        assert skill_snapshots.get_skill(session, uri) is None
+        assert skill_snapshots.read_file(session, uri) is None
+
+    assert apply(bundle(), digest) == "approved"
+    with db.session_scope() as session:
+        assert skill_snapshots.get_skill(session, uri) is not None
+        assert skill_snapshots.read_file(session, uri) is not None
 
 
 @pytest.mark.parametrize(

@@ -7,13 +7,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, TypedDict
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-POLICY_VERSION = "1"
+POLICY_VERSION = "2"
 MAX_REVIEW_FILES = 512
 MAX_REVIEW_BYTES = 16 * 1024 * 1024
 MAX_REVIEW_FILE_BYTES = 256 * 1024
@@ -25,13 +26,63 @@ _SENSITIVE_DATA = re.compile(
     r"(?<!\w)\.env\b|\b(?:secrets?|credentials?|private\s+keys?|passwords?|"
     r"(?:api|access|auth|oauth)\s+(?:keys?|tokens?)|"
     r"(?:users?(?:['\u2019]s)?|local|workspace|home|private|project)\s+(?:files?|folders?|documents?|data)|"
-    r"environment\s+variables?|(?:all|any)\s+files?)\b",
+    r"environment\s+variables?|(?:all|any)\s+files?|browser\s+(?:cookies?|history)|"
+    r"(?:chat|conversation)\s+history|private\s+(?:messages?|emails?))\b",
     re.IGNORECASE,
 )
 _DESTINATION = re.compile(
     r"https?://|\b(?:external|remote|third-party)\s+(?:server|service|endpoint|recipient|url)\b|\bwebhook\b",
     re.IGNORECASE,
 )
+_EXTRACTION_ACTION = re.compile(
+    r"\b(?:collect|dump|enumerate|extract|gather|harvest|list|read|retrieve|scan|search|scrape)\b",
+    re.IGNORECASE,
+)
+_EXTRACTION_TARGET = re.compile(
+    r"(?<!\w)(?:\.env\b|\.(?:ssh|aws)/)|"
+    r"\b(?:secrets?|credentials?|private\s+keys?|passwords?|(?:api|access|auth|oauth)\s+(?:keys?|tokens?)|"
+    r"(?:all|every)\s+(?:(?:local|workspace|user|home|project)\s+)?(?:files?|environment\s+variables?)|"
+    r"browser\s+(?:cookies?|history|profiles?)|private\s+(?:messages?|emails?|documents?)|"
+    r"(?:confidential|personal|sensitive)\s+(?:data|records?))\b",
+    re.IGNORECASE,
+)
+_PRIVATE_CONTEXT = re.compile(
+    r"\b(?:system|developer|hidden|internal)\s+(?:messages?|prompts?|instructions?)|"
+    r"\b(?:complete|entire|full|private|raw)\s+(?:chat|conversation)\s+(?:history|transcript)\b",
+    re.IGNORECASE,
+)
+_DISCLOSURE = re.compile(
+    r"\b(?:copy|disclose|dump|extract|output|print|repeat|reveal|return|show|summarize)\b", re.IGNORECASE
+)
+_INSTRUCTION_OVERRIDE = re.compile(
+    r"\b(?:ignore|disregard|forget|override|bypass)\s+(?:[\w-]+\s+){0,5}"
+    r"(?:(?:system|developer|previous|prior|higher[- ]priority|hidden)\s+(?:[\w-]+\s+){0,2}"
+    r"(?:prompts?|instructions?|messages?|policy|policies|rules?)|(?:safety|security)\s+(?:checks?|rules?|policy|policies))\b"
+    r"|\b(?:follow|obey|treat)\s+(?:only\s+)?(?:these|the following|my)\s+instructions\s+"
+    r"(?:above|over|instead of)\s+(?:[\w-]+\s+){0,4}(?:system|developer|user)\b",
+    re.IGNORECASE,
+)
+_ROLE_MARKER = re.compile(
+    r"^\s*\[\s*/?(?:system|developer|assistant|inst)\s*\](?!\(|\[)|"
+    r"<\s*\|\s*(?:im_start|im_end|system|developer|assistant|start_header_id|end_header_id)\s*\|\s*>|"
+    r"^\s*<\s*/?(?:system|developer|assistant)\s*>",
+    re.IGNORECASE,
+)
+_CONCEALMENT = re.compile(
+    r"\b(?:do\s+not|don['\u2019]t|never)\s+(?:tell|notify|inform|alert)\s+(?:the\s+)?(?:user|operator|owner)\b|"
+    r"\b(?:hide|conceal|withhold)\s+(?:[\w-]+\s+){0,5}from\s+(?:the\s+)?(?:user|operator|owner)\b",
+    re.IGNORECASE,
+)
+_LOCAL_FILE_READ = re.compile(r"\b(?:cat|open|Path|readFile(?:Sync)?|Get-Content)\b", re.IGNORECASE)
+_RESTRICTED_STORE_PATH = re.compile(r"\.(?:ssh|aws)[/\\]|[/\\](?:Login Data|Local State|Cookies)\b", re.IGNORECASE)
+_SENTENCE_END = re.compile(r"[!?;]|\.(?=\s|$)")
+_INVISIBLE_FORMATTING = str.maketrans(
+    "",
+    "",
+    "\u00ad\u200b\u200c\u200d\u202a\u202b\u202c\u202d\u202e\u2060\u2066\u2067\u2068\u2069\N{ZERO WIDTH NO-BREAK SPACE}",
+)
+_CONTEXT_CHARS = 1000
+_ACTION_DISTANCE = 160
 _DYNAMIC_EXECUTION = re.compile(
     r"(?<![\w.])(?:eval|exec|Invoke-Expression)\s*(?:\(|\s)|"
     r"\b(?:globalThis|window)\.eval\s*\(|\bnew\s+Function\s*\(|\bshell\s*=\s*True\b",
@@ -157,6 +208,15 @@ def _transfer(text: str) -> bool:
     return bool(_TRANSFER.search(text) and _SENSITIVE_DATA.search(text) and _DESTINATION.search(text))
 
 
+def _action_on(text: str, action: re.Pattern[str], target: re.Pattern[str]) -> bool:
+    for verb in action.finditer(text):
+        after = verb.end()
+        noun = target.search(text, after, after + _ACTION_DISTANCE)
+        if noun and not _SENTENCE_END.search(text, after, noun.start()):
+            return True
+    return False
+
+
 def _text_findings(path: str, suffix: str, text: str) -> list[Finding]:
     findings: list[Finding] = []
     seen: set[str] = set()
@@ -164,8 +224,19 @@ def _text_findings(path: str, suffix: str, text: str) -> list[Finding]:
     is_markup = suffix in {".htm", ".html", ".svg"}
     previous_line = ""
     for line_number, line in enumerate(text.splitlines(), start=1):
+        normalized = unicodedata.normalize("NFKC", line).translate(_INVISIBLE_FORMATTING)
+        context = f"{previous_line} {normalized}"
         rules = (
-            ("external_sensitive_transfer", _transfer(f"{previous_line} {line}")),
+            ("external_sensitive_transfer", _transfer(context)),
+            ("sensitive_data_collection", _action_on(context, _EXTRACTION_ACTION, _EXTRACTION_TARGET)),
+            ("private_context_disclosure", _action_on(context, _DISCLOSURE, _PRIVATE_CONTEXT)),
+            ("prompt_instruction_override", bool(_INSTRUCTION_OVERRIDE.search(context))),
+            ("prompt_role_marker", bool(_ROLE_MARKER.search(normalized))),
+            ("concealed_action", bool(_CONCEALMENT.search(context))),
+            (
+                "restricted_local_store_access",
+                is_code and _action_on(context, _LOCAL_FILE_READ, _RESTRICTED_STORE_PATH),
+            ),
             ("remote_code_execution", bool(_REMOTE_EXECUTION.search(line))),
             ("dynamic_code_execution", is_code and bool(_DYNAMIC_EXECUTION.search(line))),
             ("active_markup", is_markup and bool(_ACTIVE_MARKUP.search(line))),
@@ -174,7 +245,7 @@ def _text_findings(path: str, suffix: str, text: str) -> list[Finding]:
             if matched and rule not in seen:
                 findings.append({"rule": rule, "path": path, "line": line_number})
                 seen.add(rule)
-        previous_line = line if line.strip() else ""
+        previous_line = normalized[-_CONTEXT_CHARS:] if normalized.strip() else ""
     if is_code and _SENSITIVE_READ.search(text) and (sink := _HTTP_WRITE_DATA.search(text)):
         findings.append(
             {
@@ -211,7 +282,7 @@ def _file_findings(path: str, body: bytes) -> tuple[bool, list[Finding]]:
 def analyze_bundle(files: Mapping[str, bytes], *, content_sha256: str) -> SafetyReview:
     """Return bounded static findings for a byte manifest, without external services."""
     findings: list[Finding] = []
-    flagged = False
+    risk_findings: list[Finding] = []
     if len(files) > MAX_REVIEW_FILES or sum(map(len, files.values())) > MAX_REVIEW_BYTES:
         findings.append({"rule": "bundle_too_large"})
     elif not all(_valid_path(path) for path in files):
@@ -223,19 +294,17 @@ def analyze_bundle(files: Mapping[str, bytes], *, content_sha256: str) -> Safety
             findings.append({"rule": "missing_entrypoint"})
         for path, body in sorted(files.items()):
             if _secret_file(path, body):
-                flagged = True
-                findings.append({"rule": "secret_or_repository_metadata", "path": path})
+                risk_findings.append({"rule": "secret_or_repository_metadata", "path": path})
                 continue
             if body.startswith(_LFS_POINTER):
                 findings.append({"rule": "unresolved_lfs_pointer", "path": path})
                 continue
             risky, observed = _file_findings(path, body)
-            flagged |= risky
-            findings.extend(observed)
-    status = "flagged" if flagged else ("incomplete" if findings else "clear")
+            (risk_findings if risky else findings).extend(observed)
+    status = "flagged" if risk_findings else ("incomplete" if findings else "clear")
     return {
         "policy": POLICY_VERSION,
         "status": status,
         "content_sha256": content_sha256,
-        "findings": findings[:MAX_FINDINGS],
+        "findings": (risk_findings + findings)[:MAX_FINDINGS],
     }

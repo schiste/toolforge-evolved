@@ -158,11 +158,16 @@ local database and performs no upstream fetch during an MCP request.
 
 ### Review and publish a third-party skill
 
-The repository-analysis worker records risk signals for discoveries, including
-instructions or scripts that appear to send local content or credentials to an
-external destination. Use the same commit and source reported by the worker to
-review the entire bundle in a local clone. Static checks can miss harmful
-behavior. Approval applies to the exact digest you reviewed.
+The repository-analysis worker records risk signals for discoveries. It checks
+for sensitive data collection, access to restricted local stores, external
+transfer, requests to disclose private context, instructions that try to
+override higher-priority messages, prompt role markers, and instructions to
+conceal actions. Findings include the rule and file location. Use the same
+commit and source reported by the worker to review the entire bundle in a
+local clone. Static checks can miss harmful behavior and can flag examples
+quoted in documentation. Approval applies to the exact digest and current
+screening policy. A policy upgrade requires a fresh review and approval before
+previously published third-party bundles appear in the catalog or MCP again.
 
 ```bash
 python proxy/publish_skill.py --repo-dir "$skill_checkout" --root "$skill_root" \
