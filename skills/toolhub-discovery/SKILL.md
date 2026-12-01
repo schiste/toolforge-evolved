@@ -52,6 +52,8 @@ idea implies, then report in three parts — build/reuse/differentiate, adjacent
 tools, recommended stack. Tools that appear in both the text search and the
 facet search are the strongest signal.
 
+For a worked example, read [Catalog query examples](references/catalog-queries.md).
+
 ## Reading the results honestly
 
 These are the judgment calls the tool descriptions cannot make for you.

@@ -159,6 +159,10 @@ if [ -x "$VENV_PY" ]; then
 	echo "Running data migrations ..."
 	failure_phase="migrate"
 	run_with_tool_env migrate "$REPO_DIR/proxy/migrate.py --require-configured-db"
+	echo "Publishing the reviewed Toolhub Discovery skill ..."
+	failure_phase="skill-publish"
+	skill_digest="db5bd6e87da7f17391066f4074ce21ce1f19f278579b19dca4b9ada5ba040e68"
+	run_with_tool_env skill-publish "$REPO_DIR/proxy/publish_skill.py --repo-dir $REPO_DIR --root skills/toolhub-discovery --source https://github.com/schiste/toolhub-evolved --revision $expected_deploy_sha --approve-digest $skill_digest --reviewer toolhub-evolved-release --require-configured-db"
 	echo "Building production dist/ ..."
 	failure_phase="build"
 	_build_started="$(date +%s.%N)"
@@ -260,7 +264,7 @@ fi
 echo "Verifying production API contracts ..."
 failure_phase="smoke"
 if ! "$TOOL_PY" "$REPO_DIR/tools/post_deploy_smoke.py" --base-url "$BASE_URL"; then
-	echo "Rollback criterion met: readiness, catalog, capability, or write-guard smoke failed." >&2
+	echo "Rollback criterion met: a production API or MCP skill smoke check failed." >&2
 	echo "Deployment diagnostics: $deployment_diagnostics" >&2
 	report_emergency_recovery_guidance
 	exit 1

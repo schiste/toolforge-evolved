@@ -29,6 +29,19 @@ and refreshes work on every app route.
   [toolsadmin.wikimedia.org](https://toolsadmin.wikimedia.org/), served at
   `https://toolhub-evolved.toolforge.org/`.
 
+## MCP skill delivery
+
+The exact-SHA deploy publishes the reviewed `skills/toolhub-discovery` bundle
+from the release commit before restarting. The checked-in bundle digest must
+match the files returned by `proxy/publish_skill.py --check-only`. When the
+first-party bundle changes, review its new digest and update the
+`skill_digest` in `tools/deploy.sh` in the same commit.
+
+The production smoke check searches the public skill catalog, follows the
+published snapshot URI to the MCP manifest, and compares each file returned
+by `resources/read` with the corresponding release file. A missing catalog
+reference or a digest mismatch fails the release smoke check.
+
 ## First-time deploy
 
 ```sh

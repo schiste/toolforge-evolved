@@ -4,9 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import urljoin
@@ -14,6 +17,10 @@ from urllib.request import Request, urlopen
 
 HTTP_OK = 200
 EXPECTED_WRITE_REFUSALS = {401, 403}
+MCP_VERSION = "2026-07-28"
+SKILL_NAME = "toolhub-discovery"
+SKILL_EXTENSION = "io.modelcontextprotocol/skills"
+SKILL_ROOT = Path(__file__).resolve().parents[1] / "skills" / SKILL_NAME
 
 
 @dataclass(frozen=True)
@@ -24,6 +31,7 @@ class Probe:
     path: str
     method: str = "GET"
     body: bytes | None = None
+    headers: dict[str, str] | None = None
 
 
 PROBES = (
@@ -84,7 +92,7 @@ def fetch(probe: Probe, base_url: str, timeout: float) -> tuple[int, bytes]:
         urljoin(base_url.rstrip("/") + "/", probe.path.lstrip("/")),
         data=probe.body,
         method=probe.method,
-        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        headers={"Accept": "application/json", "Content-Type": "application/json", **(probe.headers or {})},
     )
     try:
         with urlopen(request, timeout=timeout) as response:  # noqa: S310 - operator-supplied deployment URL
@@ -93,9 +101,106 @@ def fetch(probe: Probe, base_url: str, timeout: float) -> tuple[int, bytes]:
         return exc.code, exc.read()
 
 
+def _fetch_json(probe: Probe, base_url: str, timeout: float) -> dict[str, Any]:
+    status, raw = fetch(probe, base_url, timeout)
+    if status != HTTP_OK:
+        raise ValueError(f"{probe.name} returned HTTP {status}")
+    return _json_object(raw, probe.name)
+
+
+def _mcp(base_url: str, timeout: float, method: str, **params: Any) -> dict[str, Any]:
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": MCP_VERSION,
+        "Mcp-Method": method,
+    }
+    if method == "resources/read":
+        headers["Mcp-Name"] = params["uri"]
+    params["_meta"] = {
+        "io.modelcontextprotocol/protocolVersion": MCP_VERSION,
+        "io.modelcontextprotocol/clientInfo": {"name": "Toolhub release smoke", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {"extensions": {SKILL_EXTENSION: {}}},
+    }
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    payload = _fetch_json(Probe(method, "/mcp", "POST", body, headers), base_url, timeout)
+    result = payload.get("result")
+    if payload.get("jsonrpc") != "2.0" or payload.get("id") != 1 or not isinstance(result, dict):
+        raise ValueError(f"{method} failed its JSON-RPC result contract")
+    return result
+
+
+def _skill_reference(base_url: str, timeout: float) -> tuple[str, str]:
+    probe = Probe("skill catalog", f"/v1/catalog/artifacts/?artifact_type=skill&q={SKILL_NAME}")
+    rows = _fetch_json(probe, base_url, timeout).get("results", [])
+    artifact = next((row for row in rows if row.get("name") == SKILL_NAME), {})
+    evolved = artifact.get("evolved", {})
+    uri = evolved.get("mcp", {}).get("resource_uri", "")
+    digest = evolved.get("content_sha256", "")
+    if evolved.get("artifact_type") != "skill" or not uri.startswith("skill://toolhub-evolved/"):
+        raise ValueError("the skill catalog has no published Toolhub Discovery reference")
+    if len(digest) != 64 or not uri.endswith(f"/{SKILL_NAME}/SKILL.md"):
+        raise ValueError("the published skill reference is incomplete")
+    return uri, digest
+
+
+def _resource_bytes(result: dict[str, Any], uri: str) -> bytes:
+    contents = result.get("contents", [])
+    if len(contents) != 1 or contents[0].get("uri") != uri:
+        raise ValueError("resources/read did not resolve exactly one file at its published URI")
+    content = contents[0]
+    if isinstance(content.get("text"), str):
+        return content["text"].encode()
+    if isinstance(content.get("blob"), str):
+        return base64.b64decode(content["blob"], validate=True)
+    raise ValueError("resources/read did not return text or binary content")
+
+
+def verify_published_skill(base_url: str, timeout: float) -> dict[str, Any]:
+    """Follow a public catalog reference and verify the whole shipped skill bundle."""
+    uri, bundle_digest = _skill_reference(base_url, timeout)
+    discovered = _mcp(base_url, timeout, "server/discover")
+    capability = discovered.get("capabilities", {}).get("extensions", {})
+    if discovered.get("protocolVersion") != MCP_VERSION or SKILL_EXTENSION not in capability:
+        raise ValueError("MCP discovery does not advertise the expected Skills extension")
+
+    result = _mcp(base_url, timeout, "skills/get", uri=uri)
+    skill = result.get("skill", {})
+    resources = skill.get("resources")
+    if (
+        skill.get("uri") != uri
+        or skill.get("frontmatter", {}).get("name") != SKILL_NAME
+        or not isinstance(resources, list)
+        or result.get("resultType") != "complete"
+        or not isinstance(result.get("ttlMs"), int)
+        or result.get("cacheScope") != "public"
+    ):
+        raise ValueError("skills/get did not return the published skill and file manifest")
+    manifest = {entry["uri"]: entry for entry in resources}
+    files = []
+    root_uri = uri.removesuffix("SKILL.md")
+    for path in sorted(path for path in SKILL_ROOT.rglob("*") if path.is_file()):
+        relative = path.relative_to(SKILL_ROOT).as_posix()
+        file_uri = root_uri + relative
+        expected = path.read_bytes()
+        digest = "sha256:" + hashlib.sha256(expected).hexdigest()
+        entry = manifest.get(file_uri, {})
+        if entry.get("digest") != digest or entry.get("size") != len(expected):
+            raise ValueError(f"skill manifest does not match the deployed file {relative}")
+        actual = _resource_bytes(_mcp(base_url, timeout, "resources/read", uri=file_uri), file_uri)
+        if actual != expected:
+            raise ValueError(f"resources/read content differs from the deployed file {relative}")
+        files.append({"path": relative, "size": len(expected), "digest": digest})
+
+    encoded_manifest = json.dumps(files, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    if not files or len(files) != len(resources) or hashlib.sha256(encoded_manifest).hexdigest() != bundle_digest:
+        raise ValueError("the published skill bundle digest or file inventory differs from the deployed bundle")
+    return {"name": "mcp-skill-provider", "status": HTTP_OK, "uri": uri, "files": len(files)}
+
+
 def run(base_url: str, timeout: float) -> list[dict[str, Any]]:
     """Run the complete smoke contract, raising on the first unsafe response."""
-    return [validate_probe(probe, *fetch(probe, base_url, timeout)) for probe in PROBES]
+    results = [validate_probe(probe, *fetch(probe, base_url, timeout)) for probe in PROBES]
+    return [*results, verify_published_skill(base_url, timeout)]
 
 
 def main() -> int:
