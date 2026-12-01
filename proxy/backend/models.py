@@ -2126,10 +2126,8 @@ class ListRevisionChange(Base):
     than fetched while a page renders.
 
     A row is written for every revision examined, including one whose diff
-    touched no tool and one whose diff could not be read. Absence therefore
-    means "not looked at yet" and never "looked at and found nothing", which is
-    what lets the job find its remaining work by anti-join instead of
-    re-fetching every revision it has already seen.
+    touched no tool and one whose diff could not be read. The job retries
+    transient failures after a cooldown measured from `fetched_at`.
     """
 
     __tablename__ = "list_revision_changes"

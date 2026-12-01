@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+import requests
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend import db, toolhub
@@ -47,6 +49,9 @@ ERROR_LIMIT = 2000
 REASON_NO_PARENT = "no_parent_revision"
 REASON_NO_TOOL_CHANGE = "no_tool_change"
 REASON_UNREADABLE = "unreadable_diff"
+REASON_RETRYABLE = "retryable_diff"
+RETRY_AFTER = timedelta(hours=1)
+RETRYABLE_STATUSES = {408, 429, *range(500, 600)}
 
 
 def _is_list_row(row: Any) -> bool:  # noqa: ANN401 - untrusted activity JSON
@@ -221,21 +226,18 @@ def _store(
     error: str | None = None,
 ) -> None:
     added, removed = changed
-    try:
-        with db.session_scope() as session:
-            session.merge(
-                ListRevisionChange(
-                    revision_id=revision_id,
-                    list_id=list_id,
-                    added=added[:MAX_NAMES],
-                    removed=removed[:MAX_NAMES],
-                    fetched_at=utcnow(),
-                    reason=reason,
-                    last_error=error[:ERROR_LIMIT] if error else None,
-                )
+    with db.session_scope() as session:
+        session.merge(
+            ListRevisionChange(
+                revision_id=revision_id,
+                list_id=list_id,
+                added=added[:MAX_NAMES],
+                removed=removed[:MAX_NAMES],
+                fetched_at=utcnow(),
+                reason=reason,
+                last_error=error[:ERROR_LIMIT] if error else None,
             )
-    except SQLAlchemyError:
-        return
+        )
 
 
 def resolve_revision(list_id: int, revision_id: int, parent_id: Any) -> str:  # noqa: ANN401 - untrusted JSON
@@ -257,15 +259,19 @@ def resolve_revision(list_id: int, revision_id: int, parent_id: Any) -> str:  # 
         added = _named_tools(forward)
         removed = _named_tools(_diff_operations(list_id, revision_id, parent_id)) if _drops_a_tool(forward) else []
     except Exception as exc:  # noqa: BLE001 - one unreadable diff must not end the run
-        _store(revision_id, list_id, ([], []), reason=REASON_UNREADABLE, error=str(exc))
-        return REASON_UNREADABLE
+        retryable = isinstance(exc, (requests.Timeout, requests.ConnectionError)) or (
+            isinstance(exc, toolhub.ToolhubAPIError) and exc.status_code in RETRYABLE_STATUSES
+        )
+        reason = REASON_RETRYABLE if retryable else REASON_UNREADABLE
+        _store(revision_id, list_id, ([], []), reason=reason, error=str(exc))
+        return reason
     reason = "" if added or removed else REASON_NO_TOOL_CHANGE
     _store(revision_id, list_id, (added, removed), reason=reason)
     return reason
 
 
 def pending_revisions(rows: object, limit: int = DEFAULT_INGEST_LIMIT) -> list[tuple[int, int, Any]]:
-    """Return replica list revisions never resolved before, newest id first."""
+    """Return unseen replica revisions first, followed by eligible retries."""
     candidates: dict[int, tuple[int, Any]] = {}
     for row in rows if isinstance(rows, list) else []:
         if not _is_list_row(row):
@@ -275,8 +281,17 @@ def pending_revisions(rows: object, limit: int = DEFAULT_INGEST_LIMIT) -> list[t
             candidates.setdefault(revision_id, (list_id, row.get("parent_id")))
     if not candidates:
         return []
-    known = _changes_by_revision(list(candidates))
-    ordered = sorted((identifier for identifier in candidates if identifier not in known), reverse=True)
+    with db.session_scope() as session:
+        stored = session.execute(
+            select(ListRevisionChange.revision_id, ListRevisionChange.reason, ListRevisionChange.fetched_at).where(
+                ListRevisionChange.revision_id.in_(candidates)
+            )
+        ).all()
+    known = {row.revision_id for row in stored}
+    retry_before = utcnow() - RETRY_AFTER
+    retryable = [row for row in stored if row.reason == REASON_RETRYABLE and row.fetched_at <= retry_before]
+    ordered = sorted(candidates.keys() - known, reverse=True)
+    ordered.extend(row.revision_id for row in sorted(retryable, key=lambda row: (row.fetched_at, -row.revision_id)))
     return [(identifier, *candidates[identifier]) for identifier in ordered[:limit]]
 
 
@@ -286,12 +301,10 @@ def ingest(
     limit: int = DEFAULT_INGEST_LIMIT,
     pause: Callable[[float], None] = time.sleep,
 ) -> dict[str, int]:
-    """Resolve every list revision in the replica that has no stored row yet.
+    """Resolve recent list revisions within the run's request limit.
 
-    Newest first, so a backlog too large for one run still leaves the rows a
-    reader is most likely to be looking at fully named.  Each revision is
-    written whichever way it turns out -- named, uneventful, or unreadable --
-    so the next run's anti-join skips it instead of retrying it forever.
+    Process new revisions first, newest first. Cool down transient failures
+    before retrying them while they stay in the recent-changes replica.
     """
     pending = pending_revisions(rows, limit)
     counts = {"pending": len(pending), "named": 0, "uneventful": 0, "unreadable": 0}
@@ -299,7 +312,7 @@ def ingest(
         if index:
             pause(REQUEST_PAUSE_SECONDS)
         reason = resolve_revision(list_id, revision_id, parent_id)
-        if reason == REASON_UNREADABLE:
+        if reason in {REASON_UNREADABLE, REASON_RETRYABLE}:
             counts["unreadable"] += 1
         elif reason:
             counts["uneventful"] += 1
