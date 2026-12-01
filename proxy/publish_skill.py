@@ -16,6 +16,8 @@ from sqlalchemy.exc import IntegrityError
 from backend import db, skill_safety, skill_snapshots
 from backend.skill_snapshots import BundleError
 
+_LOCAL_GIT_ENV = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}
+
 
 def _git_command(repo: Path, args: tuple[str, ...]) -> list[str]:
     return [shutil.which("git") or "/usr/bin/git", "--no-replace-objects", "-C", str(repo), *args]
@@ -27,7 +29,7 @@ def _git(repo: Path, *args: str) -> bytes:
         capture_output=True,
         check=True,
         timeout=30,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"},
+        env={**os.environ, **_LOCAL_GIT_ENV},
     ).stdout
 
 
@@ -39,7 +41,7 @@ def _inventory(repo: Path, tree: str) -> list[bytes]:
         command,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"},
+        env={**os.environ, **_LOCAL_GIT_ENV},
     ) as process:
         blob = process.stdout.read(budget + 1)
         if len(blob) > budget:

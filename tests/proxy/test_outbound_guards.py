@@ -60,6 +60,8 @@ FIXED_TARGET_FETCHERS = {
     ): "Action API host is restricted by clean_wiki_domain to Wikimedia-operated project domains",
     ("analyze_source.py", "_git_output"): "bounded local Git subprocess; no HTTP URL is fetched",
     ("repository_scan.py", "_git_raw"): "bounded non-interactive Git subprocess with an explicit public-host allowlist",
+    ("publish_skill.py", "_git"): "local Git metadata and objects; all Git transport protocols are disabled",
+    ("publish_skill.py", "_inventory"): "local Git tree listing; all Git transport protocols are disabled",
 }
 
 # The shared implementation is itself allowed to call requests directly.
