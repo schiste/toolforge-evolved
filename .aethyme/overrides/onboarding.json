@@ -27,6 +27,7 @@
 	],
 	"notes": [
 		"JavaScript unit tests run with `npm run test:unit`; full JavaScript validation runs unit tests and browser E2E with `npm run test:unit && npm run test:e2e`.",
-		"The separate Python proxy suite is `uv run --no-project --with-requirements proxy/requirements.txt --with pytest --python 3.11 env PYTHONPATH=proxy pytest tests/proxy -q`."
+		"The separate Python proxy suite is `uv run --no-project --with-requirements proxy/requirements.txt --with pytest --python 3.11 env PYTHONPATH=proxy pytest tests/proxy -q`.",
+		"For local committed-graph verification, use a checksum-verified Aethyme router and engine matching `.aethyme/engine-version`. If the pinned router rejects the active broker database schema, set `AETHYME_BROKER_DB` to a new disposable database for graph commands only. Keep the current broker runtime and database for session operations, and review the refresh plan against the final source commit before applying its exact digest."
 	]
 }

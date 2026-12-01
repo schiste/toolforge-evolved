@@ -72,10 +72,11 @@ description: Use when starting work in an unfamiliar repository, when the task a
 
 - JavaScript unit tests run with `npm run test:unit`; full JavaScript validation runs unit tests and browser E2E with `npm run test:unit && npm run test:e2e`.
 - The separate Python proxy suite is `uv run --no-project --with-requirements proxy/requirements.txt --with pytest --python 3.11 env PYTHONPATH=proxy pytest tests/proxy -q`.
+- For local committed-graph verification, use a checksum-verified Aethyme router and engine matching `.aethyme/engine-version`. If the pinned router rejects the active broker database schema, set `AETHYME_BROKER_DB` to a new disposable database for graph commands only. Keep the current broker runtime and database for session operations, and review the refresh plan against the final source commit before applying its exact digest.
 
 ## Freshness
 
-- Source digest: `23ee22758a1797e21149a9c44385d57f8b984abf6da4740acb44a2f4c30852b3`
-- Tracked source files: `1975`
+- Source digest: `fc00db33dec17465f454f5a58376c35cf3693710358c3d792f2c25a18d002252`
+- Tracked source files: `1976`
 - Overrides applied: `True`
 - Sections generated: `repo, workspaces, primary_workspace, commands, areas, entrypoints, caution_zones, generated_paths, dangerous_paths, navigation_recipes, summon, freshness`
