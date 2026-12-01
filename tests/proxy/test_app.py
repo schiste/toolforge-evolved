@@ -201,6 +201,10 @@ def test_legacy_health_serves_liveness_without_the_cache(client, monkeypatch):
     [
         ("/api/", "/v1/catalog/"),
         ("/api/search/tools/?q=mcp&page_size=1", "/v1/catalog/search/tools/?q=mcp&page_size=1"),
+        (
+            "/api/search/tools/?q=https://example.test/a%23b&format=json",
+            "/v1/catalog/search/tools/?q=https://example.test/a%23b&format=json",
+        ),
         ("/api/tools/?format=json", "/v1/catalog/search/tools/?format=json"),
         ("/api/lists/?featured=true", "/v1/catalog/lists/?featured=true"),
         ("/api/recent/", "/v1/catalog/recent/"),

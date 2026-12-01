@@ -178,7 +178,8 @@ should link to. A staged or quarantined update leaves the last approved version
 available. To remove an approved version from discovery and resource reads, use
 `--withdraw-digest "$skill_digest" --reviewer "$skill_reviewer"` with the
 published revision and source. Replaying a deployment cannot revive the
-withdrawn digest.
+withdrawn digest. An operator can approve a different bundle after reviewing
+its new digest.
 
 **Testing conformance locally:**
 

@@ -15,6 +15,7 @@ from gzip import compress as gzip_compress
 from mimetypes import guess_type
 from pathlib import Path
 from time import perf_counter
+from urllib.parse import quote
 
 from flask import Flask, Response, abort, g, redirect, request, send_from_directory
 
@@ -299,8 +300,8 @@ def api_proxy(path: str) -> Response:
         return _cached_api_response(expired, "replica", upstream="none")
     replacement = _LEGACY_CATALOG_READS.get(path.rstrip("/"))
     if replacement is not None:
-        query = f"?{qs}" if qs else ""
-        return redirect(f"/v1/catalog/{replacement}{query}", code=307)
+        query = "?" + quote(qs, safe="!$&'()*+,-./:;=?@_%~") if qs else ""
+        return redirect("/v1/catalog/" + (replacement + query), code=307)
     resp = Response('{"error":"local replica entry unavailable"}', status=503, content_type="application/json")
     resp.headers["Cache-Control"] = "no-store"
     return _with_proxy_diagnostics(resp, cache="miss", upstream="none")
