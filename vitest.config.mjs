@@ -3,12 +3,28 @@
 // window) so view/organism code is testable without hand-rolled stubs, and the
 // V8 coverage provider backs both the coverage gate and Stryker's vitest-runner
 // (per-test coverage → fast incremental mutation across the whole app).
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import coverageRatchet from "./.coverage-ratchet.json" with { type: "json" };
 
 export default defineConfig({
 	test: {
 		environment: "happy-dom",
+		environmentOptions: {
+			happyDOM: {
+				settings: {
+					fetch: {
+						// Serve route styles from the checkout without a localhost web server.
+						virtualServers: [
+							{
+								url: "/styles",
+								directory: fileURLToPath(new URL("./public_html/styles/", import.meta.url))
+							}
+						]
+					}
+				}
+			}
+		},
 		include: ["tests/unit/**/*.test.mjs", "tools/audit-js.test.mjs"],
 		setupFiles: ["./tests/unit/_storage-setup.mjs", "./tests/unit/_i18n-keys.mjs"],
 		// Unit files share happy-dom/browser globals and partial module mocks.

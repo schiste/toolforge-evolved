@@ -103,33 +103,32 @@ function hasExactMetadataUrl(html, expectedUrl) {
 	});
 }
 
-async function mountedDetailHtml(view, name) {
-	const originalRequestIdleCallback = window.requestIdleCallback;
+async function mountedDetailHtml(view, name, assertMounted) {
+	const originalIdleCallback = Object.getOwnPropertyDescriptor(window, "requestIdleCallback");
 	const originalRequestAnimationFrame = window.requestAnimationFrame;
 	const originalPath = window.location.pathname;
 	window.requestIdleCallback = (callback) =>
 		setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 0 }), 0);
 	window.requestAnimationFrame = (callback) => setTimeout(() => callback(performance.now()), 0);
-	vi.useFakeTimers();
 	try {
 		window.history.replaceState({}, "", `/tools/${name}`);
 		document.body.innerHTML = view.html;
-		view.mount();
-		await vi.advanceTimersByTimeAsync(3000);
-		// Lazy detail modules can resolve across several scheduler turns when the
-		// full suite is loading modules concurrently. Drain that bounded chain
-		// instead of assuming two microtasks are always enough.
-		for (let attempt = 0; attempt < 5; attempt += 1) {
-			if (typeof vi.dynamicImportSettled === "function") await vi.dynamicImportSettled();
-			await vi.runOnlyPendingTimersAsync();
-			await Promise.resolve();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			view.mount();
+			vi.advanceTimersByTime(3000);
+		} finally {
+			vi.useRealTimers();
 		}
+		// Only the primary-paint delay needs fake time. The lazy modules can now
+		// resolve on real timers while the test waits for this view's mount.
+		await vi.waitFor(assertMounted, { timeout: 2000 });
 		return document.body.innerHTML;
 	} finally {
 		window.history.replaceState({}, "", originalPath);
-		window.requestIdleCallback = originalRequestIdleCallback;
+		if (originalIdleCallback) Object.defineProperty(window, "requestIdleCallback", originalIdleCallback);
+		else delete window.requestIdleCallback;
 		window.requestAnimationFrame = originalRequestAnimationFrame;
-		vi.useRealTimers();
 	}
 }
 
@@ -650,7 +649,7 @@ test("viewTool renders per-field lang attributes from Toolhub language metadata"
 	assert.ok(r.html.includes('<h1 class="toolpage__title" dir="auto" lang="fr">Outil</h1>'));
 	assert.ok(r.html.includes('<p class="toolpage__subtitle" dir="auto" lang="fr">Sous-titre</p>'));
 	assert.ok(r.html.includes('<div class="prose" dir="auto" lang="fr"><p>Une description en français.</p></div>'));
-	const mountedHtml = await mountedDetailHtml(r, "outil");
+	const mountedHtml = await mountedDetailHtml(r, "outil", () => assert.ok(document.querySelector(".related__title")));
 	assert.ok(mountedHtml.includes('class="related__title"'));
 	assert.ok(mountedHtml.includes('dir="auto" lang="fr">Voisin</button>'));
 });
@@ -714,7 +713,7 @@ test("viewTool full (signed in, rich fields, related + ego graph)", async () => 
 	assert.ok(!r.html.includes("thanks__agg"));
 	assert.ok(!r.html.includes("views experimental"));
 	assert.ok(!r.html.includes("Usage <span"));
-	const mountedHtml = await mountedDetailHtml(r, "full");
+	const mountedHtml = await mountedDetailHtml(r, "full", () => assert.ok(h.forceGraph.mock.calls.length > 0));
 	assert.ok(mountedHtml.includes("Related tools"));
 	assert.ok(mountedHtml.includes("Neighborhood"));
 });
@@ -1318,8 +1317,7 @@ test("mount: builds the force graph when an ego graph is present", async () => {
 	h.egoGraph.mockResolvedValue({ nodes: [{ id: "g" }, { id: "a" }, { id: "b" }], edges: [] });
 	h.forceGraph.mockReturnValue({ handle: true });
 	const r = await tool.viewTool("g");
-	await mountedDetailHtml(r, "g");
-	assert.ok(h.forceGraph.mock.calls.length > 0);
+	await mountedDetailHtml(r, "g", () => assert.ok(h.forceGraph.mock.calls.length > 0));
 	const [target, ego, opts] = h.forceGraph.mock.calls.at(-1);
 	assert.equal(target.id, "ego-canvas");
 	assert.deepEqual(ego.nodes.length, 3);
