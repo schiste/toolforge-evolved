@@ -19,7 +19,7 @@ from time import perf_counter
 from flask import Flask, Response, abort, g, redirect, request, send_from_directory
 
 import backend
-from backend import activity_privacy, api_cache, security
+from backend import activity_privacy, api_cache, observability, security
 
 HERE = Path(__file__).resolve().parent
 _SOURCE_DIR = (HERE.parent / "public_html").resolve()
@@ -265,6 +265,12 @@ def _rejected_proxy_request(path: str) -> Response | None:
         resp.headers["Retry-After"] = str(int(security.WRITE_WINDOW_SECONDS))
         return resp
     return None
+
+
+@app.get("/api/health", strict_slashes=False)
+def legacy_api_health() -> Response:
+    """Preserve old liveness probes without adding an observability route."""
+    return observability.livez()
 
 
 @app.get("/api/schema/", strict_slashes=False)
