@@ -707,6 +707,14 @@ def test_tool_argument_edge_cases_error_or_fall_back(client):
     assert blank_name["isError"] is True
 
 
+@pytest.mark.parametrize("value", [None, "   "])
+def test_exact_facet_lookup_rejects_invalid_values(client, value):
+    result = _call_tool(client, "list_facet_values", {"type": "keyword", "value": value})["result"]
+
+    assert result["isError"] is True
+    assert "value must be a non-empty string" in result["content"][0]["text"]
+
+
 def test_facet_tools_unknown_value_matches_nothing(client):
     with db.session_scope() as s:
         _seed(s)
