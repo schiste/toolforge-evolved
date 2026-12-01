@@ -230,7 +230,7 @@ def test_a_terminated_run_hands_its_lock_back_instead_of_orphaning_it(tmp_path):
     every tick skips with a zero exit, so nothing is mailed and nothing runs.
     """
     lock = tmp_path / "guard" / ".example.lock"
-    guard = _running_guard(tmp_path, "sh", "-c", "sleep 30")
+    guard = _running_guard(tmp_path, "sleep", "30")
     assert _eventually(lock.exists), "the guard never took its lock"
 
     guard.send_signal(signal.SIGTERM)
@@ -244,8 +244,13 @@ def test_a_terminated_run_stops_its_child_before_releasing_the_lock(tmp_path):
     """Order matters: a released lock lets the next tick in immediately."""
     lock = tmp_path / "guard" / ".example.lock"
     marker = tmp_path / "child"
-    child = f'trap "echo stopped >> {marker}; exit 0" TERM; echo started >> {marker}; sleep 30 & wait'
-    guard = _running_guard(tmp_path, "sh", "-c", child)
+    child = """
+        sleep 30 & timer=$!
+        trap 'kill "$timer"; wait "$timer" 2>/dev/null; echo stopped >> "$1"; exit 0' TERM
+        echo started >> "$1"
+        wait "$timer"
+    """
+    guard = _running_guard(tmp_path, "sh", "-c", child, "sh", str(marker))
     assert _eventually(lambda: marker.exists() and lock.exists()), "the child never started under the lock"
 
     guard.send_signal(signal.SIGTERM)
@@ -257,7 +262,7 @@ def test_a_terminated_run_stops_its_child_before_releasing_the_lock(tmp_path):
 def test_a_terminated_run_does_not_count_against_the_failure_breaker(tmp_path):
     """Being stopped is not the job failing, and three of them must not disable it."""
     lock = tmp_path / "guard" / ".example.lock"
-    guard = _running_guard(tmp_path, "sh", "-c", "sleep 30")
+    guard = _running_guard(tmp_path, "sleep", "30")
     assert _eventually(lock.exists), "the guard never took its lock"
 
     guard.send_signal(signal.SIGTERM)
