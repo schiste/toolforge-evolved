@@ -23,6 +23,8 @@ description: Use after repo-onboarding or Explore when moving from orientation i
 - Run the fastest relevant test command first.
 - Check likely entrypoints and impacted callers before finishing.
 - Re-run lint/build only after the focused validation passes.
+- Before broker verification, run `npx --yes cspell@10.0.1 --no-progress` with the changed `proxy/**/*.py` paths as arguments. Ruff does not check spelling.
+- If local broker JavaScript checks differ from hosted CI, compare the `node` version in `npm version --json` inside the broker session with `node-version` in `.github/workflows/ci.yml`. If they differ, select an installed Node release matching the CI major and rerun `aethyme broker advanced exec --session <id> --non-interactive --timeout 3600 -- volta run --node <release> aethyme broker submit --session <id>`.
 - Document any override-based maintainer note that affected the change plan.
 
 ## Useful Commands
