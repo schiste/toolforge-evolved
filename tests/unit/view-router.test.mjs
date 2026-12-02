@@ -791,6 +791,7 @@ test.each(["error", "timeout"])("render: requests a fresh stylesheet after a loa
 		await flushUntil(() => document.querySelector(selector));
 		const firstLink = document.querySelector(selector);
 		assert.ok(firstLink);
+		vi.spyOn(firstLink, "sheet", "get").mockReturnValue(null);
 		if (failure === "error") firstLink.dispatchEvent(new Event("error"));
 		else vi.advanceTimersByTime(2000);
 		await firstRender;
@@ -798,10 +799,9 @@ test.each(["error", "timeout"])("render: requests a fresh stylesheet after a loa
 		assert.equal(firstLink.isConnected, true);
 
 		const retryRender = router.render();
-		await flushUntil(() => document.querySelector(selector));
+		assert.ok(await flushUntil(() => document.querySelector(selector) !== firstLink));
 		const retryLink = document.querySelector(selector);
 		assert.ok(retryLink);
-		assert.notEqual(retryLink, firstLink);
 		assert.equal(firstLink.isConnected, false);
 
 		const parallelRender = router.render();
