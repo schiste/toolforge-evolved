@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { $, esc } from "../core/dom.js";
+import { $, $$, esc } from "../core/dom.js";
 import { appLocale, localeDir, t } from "../core/i18n.js";
 import { icon } from "../atoms/icon.js";
 
@@ -84,6 +84,18 @@ export function renderLangPicker() {
 			</ul>
 			<p class="lang__note" id="lang-note" role="status" aria-live="polite" hidden></p>
 		</div>`;
+
+	const menu = $("#lang-menu", el);
+	menu?.addEventListener("keydown", (event) => {
+		if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+		const options = $$(".lang__opt", menu);
+		const current = options.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+		if (current < 0) return;
+
+		event.preventDefault();
+		const step = event.key === "ArrowDown" ? 1 : -1;
+		options[(current + step + options.length) % options.length].focus();
+	});
 }
 
 export function closeLangMenu() {
