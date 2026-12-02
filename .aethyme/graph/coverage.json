@@ -3,8 +3,8 @@
   "available": true,
   "source_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
   "indexed_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
-  "source_tree_sha256": "104856259971202283ffed756081393a1ddfff847d2beb27f49f03c2166b5fdb",
-  "indexed_tree_sha256": "104856259971202283ffed756081393a1ddfff847d2beb27f49f03c2166b5fdb",
+  "source_tree_sha256": "0b9aa74e4a7c185538c8b502b3767c1da831f1dd19434af1a002a5a13eae4bb9",
+  "indexed_tree_sha256": "0b9aa74e4a7c185538c8b502b3767c1da831f1dd19434af1a002a5a13eae4bb9",
   "engine_version": "0.8.26",
   "coverage_mode": "partial",
   "safe_to_use": false,
@@ -22,19 +22,19 @@
     "excluded": 12
   },
   "bytes": {
-    "discovered": 11012773,
-    "eligible": 10838038,
-    "parsed": 8619178,
+    "discovered": 11014947,
+    "eligible": 10840212,
+    "parsed": 8621352,
     "partial": 0,
     "unsupported": 40573,
     "non_code": 2178287,
     "excluded": 174735,
-    "source_read": 10532499
+    "source_read": 10534673
   },
   "by_language": {
     "javascript": {
       "files": 224,
-      "bytes": 2772663,
+      "bytes": 2774837,
       "parsed": 224,
       "partial": 0,
       "unsupported": 0,
@@ -135,7 +135,7 @@
     },
     "oxc_parser": {
       "files": 226,
-      "bytes": 2781432,
+      "bytes": 2783606,
       "parsed": 226,
       "partial": 0,
       "unsupported": 0,
@@ -180,20 +180,20 @@
     "proxy_surface": 158,
     "route_surface": 3,
     "type_alias": 1,
-    "unresolved_symbol": 41659
+    "unresolved_symbol": 41662
   },
   "node_counts_by_category": {
     "callable": 8327,
     "container": 681,
     "non_code": 2425,
-    "partial_knowledge": 41659,
+    "partial_knowledge": 41662,
     "sub_symbol": 2843,
     "surface_flow_node": 4851,
     "type_defining": 334
   },
   "edge_counts_by_kind": {
     "authorizes": 13,
-    "calls": 35147,
+    "calls": 35150,
     "contains": 13573,
     "defines": 356,
     "documents": 369,
@@ -208,7 +208,7 @@
     "validates_credential": 4253
   },
   "edge_counts_by_category": {
-    "behavioral": 35147,
+    "behavioral": 35150,
     "documentation": 369,
     "structural": 20441,
     "surface_flow_edge": 9077,
