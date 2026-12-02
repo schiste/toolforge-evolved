@@ -63,7 +63,7 @@
 	min-height: var(--ctl-h-md);
 	padding: var(--space-1) var(--space-6) var(--space-1) var(--space-2);
 	border: var(--border-base);
-	border-radius: var(--radius-base);
+	border-radius: var(--radius-md);
 	background: var(--color-surface);
 	color: var(--color-text);
 	font: inherit;

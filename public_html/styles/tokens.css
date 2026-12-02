@@ -42,6 +42,7 @@
 	/* Surfaces */
 	--color-surface: var(--wmf-white);
 	--color-surface-muted: #f4f5f7; /* derived: faint neutral fill */
+	--color-surface-pattern: #eef0f3;
 	--color-row-hover: rgb(0 0 0 / 0.02); /* derived: table row hover */
 	--color-skeleton-base: var(--color-surface-muted);
 	--color-skeleton-sheen: rgb(255 255 255 / 0.72);
@@ -109,7 +110,9 @@
 		sans-serif;
 	--font-serif: "Linux Libertine", georgia, "Times New Roman", "Noto Serif", "Noto Serif CJK JP", times, serif;
 	--font-mono: ui-monospace, sfmono-regular, menlo, consolas, "Liberation Mono", monospace;
+	--font-weight-semibold: 600;
 	--font-weight-bold: 700;
+	--line-height-body: 1.5;
 
 	/* ---- Type scale -------------------------------------------------------- */
 	--fs-micro: 11px; /* micro labels / badges */
@@ -170,7 +173,8 @@
 	--shadow-active-underline: inset 0 -2px 0 currentColor;
 
 	/* ---- Focus ------------------------------------------------------------- */
-	--focus-ring: 0 0 0 3px var(--color-interactive-subtle);
+	--focus-outline: var(--border-width-strong) solid transparent;
+	--focus-ring: 0 0 0 3px var(--color-progressive);
 
 	/* ---- Component affordances -------------------------------------------- */
 	--tcard-corner-color: var(--color-border);

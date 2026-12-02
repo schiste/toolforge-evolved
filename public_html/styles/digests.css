@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* stylelint-disable color-no-hex, color-hex-length, scale-unlimited/declaration-strict-value, declaration-block-single-line-max-declarations, no-descending-specificity, selector-max-universal, media-feature-range-notation -- This isolated editorial route defines its own responsive typographic scale and neutral fallbacks while retaining application theme variables. */
+/* stylelint-disable scale-unlimited/declaration-strict-value, declaration-block-single-line-max-declarations, no-descending-specificity, selector-max-universal, media-feature-range-notation -- This isolated editorial route defines its own responsive typographic scale while using shared theme colors. */
 .digest-page {
-	--digest-ink: var(--color-base, #202122);
-	--digest-muted: var(--color-subtle, #54595d);
-	--digest-rule: var(--border-color-base, #a2a9b1);
-	--digest-accent: var(--color-progressive, #36c);
+	--digest-ink: var(--color-text);
+	--digest-muted: var(--color-text-muted);
+	--digest-rule: var(--color-border);
+	--digest-accent: var(--color-progressive);
 
 	color: var(--digest-ink);
 }
@@ -12,7 +12,7 @@
 	background:
 		linear-gradient(90deg, color-mix(in srgb, var(--digest-accent) 8%, transparent) 1px, transparent 1px) 0 0 /
 			3.75rem 100%,
-		var(--background-color-neutral-subtle, #f8f9fa);
+		var(--color-surface-muted);
 	border-bottom: 1px solid var(--digest-rule);
 	padding: clamp(2.25rem, 5vw, 4.5rem) max(1.5rem, calc((100vw - 64rem) / 2));
 }
@@ -188,7 +188,7 @@
 }
 .digest-subscribe__form select,
 .digest-subscribe__form input:not([type]) {
-	background: var(--background-color-base, #fff);
+	background: var(--color-surface);
 	border: 1px solid var(--digest-rule);
 	border-radius: 2px;
 	color: var(--digest-ink);

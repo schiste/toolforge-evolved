@@ -72,7 +72,7 @@
 }
 
 .data-layer-summary__figure strong {
-	font-size: var(--fs-h2);
+	font-size: var(--fs-title);
 }
 
 .data-layer-summary__figure span {
@@ -92,7 +92,7 @@
 	flex-direction: column;
 	gap: var(--space-1);
 	padding: var(--space-3);
-	background: var(--color-surface-subtle);
+	background: var(--color-surface-muted);
 	border: var(--border-base);
 }
 
@@ -106,7 +106,7 @@
 
 .data-layer-ledger__cell dd {
 	margin: var(--space-0);
-	font-size: var(--fs-h3);
+	font-size: var(--fs-subtitle);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -123,7 +123,7 @@
 }
 
 .data-layer-bar__seg {
-	width: calc(var(--share) * 1%);
+	width: calc(var(--share, 0) * 1%);
 	height: 100%;
 }
 
@@ -263,7 +263,7 @@
 
 .data-layer-legend {
 	padding: var(--space-4);
-	background: var(--color-surface-subtle);
+	background: var(--color-surface-muted);
 	border: var(--border-base);
 }
 

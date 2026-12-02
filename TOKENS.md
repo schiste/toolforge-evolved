@@ -56,9 +56,9 @@ Sources: [Brand/colors](https://meta.wikimedia.org/wiki/Brand/colors) · [Brand/
 | `--color-progressive`        | `--wmf-blue-aaa`                 | links, primary buttons, tags                            |
 | `--color-progressive-hover`  | `#09437f` _(derived)_            | primary action hover                                    |
 | `--color-progressive-subtle` | `#e7f0fa` _(derived)_            | resting progressive chips and hero tint                 |
-| `--color-interactive-subtle` | `#dbe7ff` _(derived)_            | tag hover and focus ring wash                           |
+| `--color-interactive-subtle` | `#dbe7ff` _(derived)_            | tag hover and interactive fills                         |
 | `--color-hero-tint`          | `#f5f9ff` _(derived)_            | hero gradient midpoint                                  |
-| `--color-favorite`           | `#b8860b` _(derived)_            | saved/favorite state                                    |
+| `--color-favorite`           | `#8a6400` _(derived)_            | saved/favorite state                                    |
 | `--color-success`            | `--wmf-green-aaa`                | healthy/success text and dots                           |
 | `--color-success-subtle`     | `--wmf-green-light`              | success pill background                                 |
 | `--color-destructive`        | `--wmf-red-aaa`                  | deprecated/destructive text and dots                    |
@@ -72,14 +72,12 @@ Sources: [Brand/colors](https://meta.wikimedia.org/wiki/Brand/colors) · [Brand/
 `--space-4 21px`, `--space-5 34px`, `--space-6 56px`, `--space-7 72px`,
 `--space-8 89px`.
 
-**Radius** — `--radius-sm 8px`, `--radius-md 13px`, `--radius-lg 21px`,
-`--radius-pill 999px`.
+**Radius** — `--radius-sm`, `--radius-md`, `--radius-lg` and `--radius-pill` all resolve to zero for the squared design. Dots and spinners use a circular radius.
 
 **Type** — `--fs-caption 13px`, `--fs-body 16px`, `--fs-subtitle 21px`,
 `--fs-title 26px`, `--fs-headline 34px`, `--fs-display 42px`. Families:
 `--font-sans` = native system sans (Wikimedia/Codex stack) for headings/UI,
-`--font-serif` = system serif (Linux Libertine / Georgia) for prose. Weight token:
-`--font-weight-bold 700`.
+`--font-serif` = system serif (Linux Libertine / Georgia) for prose. Weight tokens are `--font-weight-semibold 600` and `--font-weight-bold 700`. Body line height uses `--line-height-body 1.5`.
 
 **Elevation** — `--shadow` (resting), `--shadow-hover` (lifted cards),
 `--shadow-popover` (menus and quick card affordances), `--shadow-modal`
