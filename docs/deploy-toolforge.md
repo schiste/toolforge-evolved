@@ -166,10 +166,10 @@ during an MCP request.
 
 The repository-analysis worker statically screens discovered bundles for
 sensitive-data collection, restricted local-store access, external transfers
-(including possible data exfiltration), private-context disclosure, prompt
+that could expose or extract sensitive data, private-context disclosure, prompt
 injection or attempts to override higher-priority messages, role-like prompt
 markers, concealment, dynamic or remote code execution, active markup, secret
-or repository metadata access, and opaque or unreviewable files. Findings include
+or repository metadata access, and opaque files or files that cannot be reviewed. Findings include
 the rule and file location. The scanner does not execute skill code. Use the same
 commit and source reported by the worker to review the entire bundle in a local
 clone. Static checks can miss harmful behavior and can flag examples quoted in
