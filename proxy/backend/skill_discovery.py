@@ -10,22 +10,16 @@ frontmatter or an unreadable entrypoint.
 from __future__ import annotations
 
 import hashlib
-import json
-import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
-from backend import skill_safety
+from backend import skill_frontmatter, skill_safety
 from backend.skill_catalog import EVOLVED_CATALOG_TYPE, EVOLVED_TOOLINFO_SCHEMA, SKILL_ENTRYPOINT
 
 MAX_PATH_CHARS = 2048
-MAX_FRONTMATTER_BYTES = 64 * 1024
 MAX_ERROR_CHARS = 500
-MIN_QUOTED_SCALAR_CHARS = 2
-KEY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
-MISSING = object()
 
 
 class SkillDiscoveryError(ValueError):
@@ -88,56 +82,6 @@ def _content(value: object) -> str:
     raise SkillDiscoveryError(message)
 
 
-def _json_scalar(value: str, kind: str) -> object:
-    try:
-        return json.loads(value)
-    except json.JSONDecodeError as exc:
-        message = f"frontmatter {kind} is not valid JSON"
-        raise SkillDiscoveryError(message) from exc
-
-
-def _scalar(value: str) -> object:
-    value = value.strip()
-    if not value:
-        return ""
-    if value.startswith("["):
-        parsed = _json_scalar(value, "list")
-        if not isinstance(parsed, list):
-            message = "frontmatter list must be an array"
-            raise SkillDiscoveryError(message)
-        return parsed
-    if len(value) >= MIN_QUOTED_SCALAR_CHARS and value[0] == value[-1] == "'":
-        return value[1:-1]
-    if value.startswith('"'):
-        return _json_scalar(value, "string")
-    lowered = value.casefold()
-    simple = {"true": True, "false": False, "null": None, "~": None}.get(lowered, MISSING)
-    return value if simple is MISSING else simple
-
-
-def _frontmatter_line(values: dict[str, Any], line: str, list_key: str) -> str:
-    stripped = line.strip()
-    if not stripped or stripped.startswith("#"):
-        return list_key
-    if list_key and stripped.startswith("- "):
-        values.setdefault(list_key, []).append(_scalar(stripped[2:]))
-        return list_key
-    if ":" not in line:
-        message = "frontmatter line has no key"
-        raise SkillDiscoveryError(message)
-    key, raw_value = line.split(":", 1)
-    key = key.strip()
-    if not KEY_RE.fullmatch(key):
-        message = "frontmatter key is invalid"
-        raise SkillDiscoveryError(message)
-    value = raw_value.strip()
-    if value:
-        values[key] = _scalar(value)
-        return ""
-    values[key] = []
-    return key
-
-
 def _normalise_known_frontmatter(values: dict[str, Any]) -> None:
     if "license" in values and not isinstance(values["license"], str):
         message = "frontmatter license must be a string"
@@ -160,23 +104,10 @@ def _normalise_known_frontmatter(values: dict[str, Any]) -> None:
 
 
 def _frontmatter(text: str) -> dict[str, Any]:
-    if len(text.encode("utf-8")) > MAX_FRONTMATTER_BYTES:
-        message = "SKILL.md frontmatter exceeds the size limit"
-        raise SkillDiscoveryError(message)
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        message = "SKILL.md must start with YAML frontmatter"
-        raise SkillDiscoveryError(message)
     try:
-        end = next(index for index, line in enumerate(lines[1:], start=1) if line.strip() == "---")
-    except StopIteration as exc:
-        message = "SKILL.md frontmatter is not closed"
-        raise SkillDiscoveryError(message) from exc
-
-    values: dict[str, Any] = {}
-    list_key = ""
-    for line in lines[1:end]:
-        list_key = _frontmatter_line(values, line, list_key)
+        values = skill_frontmatter.parse(text)
+    except skill_frontmatter.FrontmatterError as exc:
+        raise SkillDiscoveryError(str(exc)) from exc
 
     name = _text(values.get("name"))
     description = _text(values.get("description"))
@@ -320,7 +251,8 @@ def discover_catalog(  # noqa: PLR0913 - source and run context fields are indep
     context = _source_context(source, commit=commit, ref=ref, base_path=base_path)
     contents, errors = _normalise_files(files)
     entrypoints = sorted(path for path in set(contents) | set(errors) if PurePosixPath(path).name == SKILL_ENTRYPOINT)
-    roots = sorted({_root(path) for path in entrypoints if "/" in path})
+    known_paths = {*entrypoints, *(tracked_paths or ())}
+    roots = sorted({_root(path) for path in known_paths if path.endswith(f"/{SKILL_ENTRYPOINT}")})
     artifacts: list[dict[str, Any]] = []
     failures: list[DiscoveryFailure] = []
     for path in entrypoints:
