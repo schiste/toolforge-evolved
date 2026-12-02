@@ -35,6 +35,7 @@ CURRENT_PROTOCOL_VERSION = "2026-07-28"
 # The subset of the protocol used here (tools + prompts over streamable HTTP,
 # plain JSON, no sessions) is wire-identical across them.
 LEGACY_PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
+SUPPORTED_PROTOCOL_VERSIONS = (CURRENT_PROTOCOL_VERSION, *LEGACY_PROTOCOL_VERSIONS)
 # MCP negotiation guidance: when the client's requested version is unknown,
 # answer with the newest we support.
 DEFAULT_LEGACY_VERSION = LEGACY_PROTOCOL_VERSIONS[0]
@@ -51,6 +52,8 @@ INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
+HEADER_MISMATCH = -32020
+UNSUPPORTED_PROTOCOL_VERSION = -32022
 
 _log = logging.getLogger(__name__)
 
@@ -68,14 +71,23 @@ class _ToolError(ValueError):
     """Tool-execution failure surfaced to the calling LLM via isError."""
 
 
-def _error(req_id: Any, code: int, message: str, status: int = 200) -> tuple[Response, int]:  # noqa: ANN401
-    return (
-        jsonify({"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}),
-        status,
-    )
+def _error(
+    req_id: Any,  # noqa: ANN401
+    code: int,
+    message: str,
+    status: int = 200,
+    *,
+    data: dict[str, Any] | None = None,
+) -> tuple[Response, int]:
+    error: dict[str, Any] = {"code": code, "message": message}
+    if data is not None:
+        error["data"] = data
+    return jsonify({"jsonrpc": "2.0", "id": req_id, "error": error}), status
 
 
 def _result(req_id: Any, result: dict[str, Any]) -> Response:  # noqa: ANN401
+    if request.headers.get("MCP-Protocol-Version") == CURRENT_PROTOCOL_VERSION:
+        result.setdefault("_meta", {})["io.modelcontextprotocol/serverInfo"] = SERVER_INFO
     return jsonify({"jsonrpc": "2.0", "id": req_id, "result": result})
 
 
@@ -104,6 +116,10 @@ def _initialize(params: dict[str, Any]) -> dict[str, Any]:
 def _server_discover(_params: dict[str, Any]) -> dict[str, Any]:
     return {
         "resultType": "complete",
+        "supportedVersions": list(SUPPORTED_PROTOCOL_VERSIONS),
+        "ttlMs": LIST_TTL_MS,
+        "cacheScope": "public",
+        # Keep the draft discovery fields for clients using the earlier wire shape.
         "protocolVersion": CURRENT_PROTOCOL_VERSION,
         "capabilities": _capabilities(discover=True),
         "serverInfo": SERVER_INFO,
@@ -392,7 +408,7 @@ def _validate_mcp_request() -> tuple[dict[str, Any], str, Any] | tuple[Response,
     return body, method, req_id
 
 
-def _modern_request_error(body: dict, method: str) -> tuple[int, str] | None:
+def _modern_request_error(body: dict, method: str) -> tuple[Response, int] | None:
     params = body.get("params")
     params = params if isinstance(params, dict) else {}
     meta = params.get("_meta")
@@ -406,32 +422,40 @@ def _modern_request_error(body: dict, method: str) -> tuple[int, str] | None:
         and method not in {"skills/get", "skills/list", "server/discover"}
     ):
         return None
-    if version != header or request.headers.get("Mcp-Method") != method:
-        return -32020, "MCP headers differ from request body or are missing"
+    req_id = body.get("id")
+    if header is None or version != header or request.headers.get("Mcp-Method") != method:
+        return _error(req_id, HEADER_MISMATCH, "MCP headers differ from request body or are missing", status=400)
     if version != CURRENT_PROTOCOL_VERSION:
-        return INVALID_PARAMS, "unsupported protocol version"
-    info = meta.get(prefix + "clientInfo")
-    if (
-        not isinstance(info, dict)
-        or not isinstance(info.get("name"), str)
-        or not isinstance(info.get("version"), str)
-        or not isinstance(meta.get(prefix + "clientCapabilities"), dict)
+        return _error(
+            req_id,
+            UNSUPPORTED_PROTOCOL_VERSION,
+            "unsupported protocol version",
+            status=400,
+            data={"requested": version, "supported": list(SUPPORTED_PROTOCOL_VERSIONS)},
+        )
+    if not isinstance(meta.get(prefix + "clientCapabilities"), dict):
+        return _error(req_id, INVALID_PARAMS, "modern requests require clientCapabilities", status=400)
+    info_key = prefix + "clientInfo"
+    info = meta.get(info_key)
+    if info_key in meta and (
+        not isinstance(info, dict) or not isinstance(info.get("name"), str) or not isinstance(info.get("version"), str)
     ):
-        return INVALID_PARAMS, "modern requests require clientInfo and clientCapabilities"
-    return _name_header_error(method, params)
+        return _error(req_id, INVALID_PARAMS, "clientInfo must contain a name and version", status=400)
+    problem = _name_header_error(method, params)
+    return _error(req_id, HEADER_MISMATCH, problem, status=400) if problem is not None else None
 
 
-def _name_header_error(method: str, params: dict) -> tuple[int, str] | None:
+def _name_header_error(method: str, params: dict) -> str | None:
     if method in {"tools/call", "prompts/get", "resources/read"}:
         name = request.headers.get("Mcp-Name")
         if name is not None and name.startswith("=?base64?") and name.endswith("?="):
             try:
                 name = base64.b64decode(name[9:-2], validate=True).decode()
             except (binascii.Error, UnicodeError):
-                return -32020, "invalid Mcp-Name encoding"
+                return "invalid Mcp-Name encoding"
         field = "uri" if method == "resources/read" else "name"
         if name is None or name != params.get(field):
-            return -32020, "Mcp-Name differs from request body or is missing"
+            return "Mcp-Name differs from request body or is missing"
     return None
 
 
@@ -444,8 +468,7 @@ def mcp_endpoint() -> Response | tuple[Response, int]:
     body, method, req_id = result
     problem = _modern_request_error(body, method)
     if problem is not None:
-        code, message = problem
-        return _error(req_id, code, message, status=400)
+        return problem
     return _dispatch(body, method, req_id)
 
 

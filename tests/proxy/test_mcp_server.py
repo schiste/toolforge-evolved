@@ -117,14 +117,14 @@ def test_mcp_rate_limiter_trips_and_clears():
 
 def _rpc(client, method, params=None, req_id=1, headers=None):
     if method in {"server/discover", "skills/list", "skills/get"}:
-        params = dict(
-            params or {},
-            _meta={
+        params = {
+            "_meta": {
                 "io.modelcontextprotocol/protocolVersion": "2026-07-28",
                 "io.modelcontextprotocol/clientInfo": {"name": "tester", "version": "1"},
                 "io.modelcontextprotocol/clientCapabilities": {},
             },
-        )
+            **(params or {}),
+        }
         headers = {"MCP-Protocol-Version": "2026-07-28", "Mcp-Method": method, **(headers or {})}
     body = {"jsonrpc": "2.0", "method": method, "id": req_id}
     if params is not None:
@@ -158,6 +158,10 @@ def test_legacy_initialize_and_ping(client):
 def test_server_discover(client):
     result = _rpc(client, "server/discover").get_json()["result"]
     assert result["protocolVersion"] == "2026-07-28"
+    assert result["supportedVersions"] == ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"]
+    assert isinstance(result["ttlMs"], int) and result["ttlMs"] > 0
+    assert result["cacheScope"] == "public"
+    assert result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "toolhub-evolved"
     assert result["resultType"] == "complete"
     assert result["capabilities"]["tools"] == {"listChanged": False}
     assert result["serverInfo"]["name"] == "toolhub-evolved"
@@ -309,6 +313,31 @@ def test_skill_list_cursor_and_integrity(client):
         resource = skill_snapshots.read_file(session, uri)
         resource.body = bytes(len(resource.body))
     assert _rpc(client, "resources/read", {"uri": uri}).get_json()["error"]["code"] == -32603
+
+
+def test_modern_discovery_negotiates_without_client_identity(client):
+    modern = "2026-07-28"
+    meta = {
+        "io.modelcontextprotocol/protocolVersion": modern,
+        "io.modelcontextprotocol/clientCapabilities": {},
+    }
+    assert _rpc(client, "server/discover", {"_meta": meta}).status_code == 200
+    invalid_identity = {**meta, "io.modelcontextprotocol/clientInfo": None}
+    invalid = _rpc(client, "server/discover", {"_meta": invalid_identity})
+    assert invalid.get_json()["error"]["code"] == -32602
+
+    unknown = "2026-12-01"
+    unsupported = _rpc(
+        client,
+        "server/discover",
+        {"_meta": {**meta, "io.modelcontextprotocol/protocolVersion": unknown}},
+        headers={"MCP-Protocol-Version": unknown},
+    )
+    assert unsupported.status_code == 400
+    error = unsupported.get_json()["error"]
+    assert error["code"] == -32022
+    assert error["data"]["requested"] == unknown
+    assert error["data"]["supported"][0] == modern
 
 
 def test_modern_validation_and_legacy_resources(client):
