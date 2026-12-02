@@ -620,6 +620,29 @@ def test_catalog_artifact_search_filters_and_paginates_approved_snapshots(client
     assert client.get(path, query_string={"artifact_type": "mcp_server"}).get_json()["results"] == []
 
 
+def test_catalog_artifact_search_ranks_names_sources_and_attributed_authors(client, public_skill_snapshots):
+    other, skill = public_skill_snapshots
+    evolved = skill["evolved"]
+    evolved["source"]["repository"] = "https://github.com/Fuzheado/wiki-skills"
+    evolved["skill"]["root"] = "skills/pageviews-api"
+    evolved["skill"]["resources"][0]["_meta"] = {
+        skill_snapshots.NAMESPACE + "attribution": {"author": [{"name": "Andrew Lih", "wiki_username": "Fuzheado"}]}
+    }
+    other["name"] = "aaa"
+    other["description"] = "Lookup by Fuzheado"
+    path = "/v1/catalog/artifacts/"
+
+    def results(query):
+        return client.get(path, query_string={"q": query}).get_json()["results"]
+
+    assert results("lookup") == results("fuzheado") == [skill, other]
+    for query in ("fuzaheado", "fuzhado", "fuzheadoz", "fuzheado/wiki-skills", "Andrew Lih", "pageviews-api"):
+        assert results(query) == [skill], query
+    assert results("Fuzaheado Lih unknown") == []
+    assert results("fuzaheadoo") == []
+    assert results("Loh") == []
+
+
 def test_catalog_artifact_detail_withdrawal_fails_closed(client, public_skill_snapshots):
     artifact = public_skill_snapshots[0]
     path = f"/v1/catalog/artifacts/{artifact['evolved']['artifact_id']}/"

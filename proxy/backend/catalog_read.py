@@ -9,6 +9,7 @@ generation or collection payloads already persisted by those jobs.
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
@@ -28,6 +29,7 @@ MAX_PAGE_SIZE = paging.MAX_PAGE_SIZE
 MAX_PAGE_NUMBER = paging.MAX_PAGE_NUMBER
 DEFAULT_PAGE_SIZE = 20
 FACET_FIELDS = catalog_facets.FACET_FIELDS
+MIN_FUZZY_TERM_LENGTH = 5
 ARTIFACTS_PATH = "/v1/catalog/artifacts/"
 
 
@@ -255,6 +257,52 @@ def _artifact_fields(artifact: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def _within_one_edit(left: str, right: str) -> bool:
+    """Compare identifier tokens with one insertion, deletion, or substitution."""
+    if abs(len(left) - len(right)) > 1:
+        return False
+    if len(left) > len(right):
+        left, right = right, left
+    for index, character in enumerate(left):
+        if character != right[index]:
+            left_suffix = index + 1 if len(left) == len(right) else index
+            return left[left_suffix:] == right[index + 1 :]
+    return True
+
+
+def _artifact_rank(artifact: dict[str, Any], terms: list[str]) -> int | None:
+    if not terms:
+        return 0
+    evolved = artifact["evolved"]
+    skill = evolved["skill"]
+    source = evolved["source"]
+    frontmatter = skill["frontmatter"]
+    name = artifact["name"].casefold()
+    entrypoint = next(
+        (resource for resource in skill["resources"] if resource["uri"] == evolved["mcp"]["resource_uri"]), {}
+    )
+    attribution = entrypoint.get("_meta", {}).get(skill_snapshots.NAMESPACE + "attribution", {})
+    author = json.dumps(attribution.get("author", []), ensure_ascii=False)
+    identities = " ".join((name, evolved["artifact_id"], source["id"], source["repository"], skill["root"], author))
+    identities = identities.casefold()
+    metadata = json.dumps(frontmatter, ensure_ascii=False).casefold()
+    text = artifact["description"].casefold() + " " + metadata
+    if name == " ".join(terms):
+        return 0
+    if all(term in identities for term in terms):
+        return 1
+    if all(term in identities or term in text for term in terms):
+        return 2
+    tokens = set(re.findall(r"[^\W_]+", identities))
+    missing = (term for term in terms if term not in identities and term not in text)
+    if all(
+        len(term) >= MIN_FUZZY_TERM_LENGTH and any(_within_one_edit(term, token) for token in tokens)
+        for term in missing
+    ):
+        return 3
+    return None
+
+
 def artifact_search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask MultiDict or mapping
     """Find public typed artifact snapshots independently of canonical Toolhub records."""
     page = _int(params.get("page"), 1, maximum=MAX_PAGE_NUMBER)
@@ -273,11 +321,10 @@ def artifact_search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Fl
             fields = _artifact_fields(artifact)
             if any(fields[field].casefold() != expected for field, expected in filters.items()):
                 continue
-            frontmatter = artifact["evolved"]["skill"]["frontmatter"]
-            text = " ".join((artifact["name"], artifact["description"], *map(str, frontmatter.values()))).casefold()
-            if all(term in text for term in terms):
-                matches.append(artifact)
-    matches.sort(key=lambda artifact: (artifact["name"].casefold(), artifact["evolved"]["artifact_id"]))
+            rank = _artifact_rank(artifact, terms)
+            if rank is not None:
+                matches.append((rank, artifact["name"].casefold(), artifact["evolved"]["artifact_id"], artifact))
+    matches.sort(key=lambda match: match[:3])
     start = (page - 1) * page_size
     end = start + page_size
     link_params = {**filters, "q": query, "tool": tool, "page_size": page_size}
@@ -286,7 +333,7 @@ def artifact_search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Fl
         "count": len(matches),
         "next": f"{ARTIFACTS_PATH}?{link_query}&page={page + 1}" if end < len(matches) else None,
         "previous": f"{ARTIFACTS_PATH}?{link_query}&page={page - 1}" if page > 1 else None,
-        "results": matches[start:end],
+        "results": [artifact for _, _, _, artifact in matches[start:end]],
     }
 
 
