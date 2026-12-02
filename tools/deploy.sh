@@ -220,21 +220,26 @@ probe_js() {
 	esac
 }
 
-# The entry bundle, a chunk shared between several routes, and two routes only a
-# dynamic import reaches — the same spread the per-module probes covered before
-# the build started concatenating them. Which shared chunks exist depends on how
-# the routes divide the code between them (tools/bundle_modules.py groups shared
-# modules by the routes that want them), so the shared name is read out of the
-# build instead of being spelled here and left to rot when the split shifts.
-probe_urls="$BASE_URL/bundle/app.js"
-for candidate in "$REPO_DIR"/dist/bundle/shared-*.js "$REPO_DIR"/dist/bundle/common.js; do
-	if [ -f "$candidate" ]; then
-		probe_urls="$probe_urls $BASE_URL/bundle/$(basename "$candidate")"
-		break
-	fi
-done
-probe_urls="$probe_urls $BASE_URL/bundle/route-views-statistics.js"
-probe_urls="$probe_urls $BASE_URL/bundle/route-views-experiments.js"
+# Match the static root selected by Flask in proxy/app.py.
+if [ -d "$REPO_DIR/dist" ]; then
+	# The entry bundle, a chunk shared between several routes, and two routes only a
+	# dynamic import reaches — the same spread the per-module probes covered before
+	# the build started concatenating them. Which shared chunks exist depends on how
+	# the routes divide the code between them (tools/bundle_modules.py groups shared
+	# modules by the routes that want them), so the shared name is read out of the
+	# build instead of being spelled here and left to rot when the split shifts.
+	probe_urls="$BASE_URL/bundle/app.js"
+	for candidate in "$REPO_DIR"/dist/bundle/shared-*.js "$REPO_DIR"/dist/bundle/common.js; do
+		if [ -f "$candidate" ]; then
+			probe_urls="$probe_urls $BASE_URL/bundle/$(basename "$candidate")"
+			break
+		fi
+	done
+	probe_urls="$probe_urls $BASE_URL/bundle/route-views-statistics.js"
+	probe_urls="$probe_urls $BASE_URL/bundle/route-views-experiments.js"
+else
+	probe_urls="$BASE_URL/main.js $BASE_URL/views/statistics.js $BASE_URL/views/experiments.js"
+fi
 
 echo "Waiting for webservice to serve the app ..."
 attempt=1
