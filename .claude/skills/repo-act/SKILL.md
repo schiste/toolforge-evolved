@@ -22,6 +22,7 @@ description: Use after repo-onboarding or Explore when moving from orientation i
 
 - Run the fastest relevant test command first.
 - Check likely entrypoints and impacted callers before finishing.
+- For design-token changes, check required custom properties in the default theme, then inspect an affected route in light and dark modes. Use Tab with forced colors enabled to verify that keyboard focus remains visible when the browser suppresses box shadows.
 - Re-run lint/build only after the focused validation passes.
 - Document any override-based maintainer note that affected the change plan.
 
