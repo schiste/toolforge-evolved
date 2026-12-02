@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { esc, safeUrl } from "../core/dom.js";
+import { $, $$, esc, safeUrl, wrapTabFocus } from "../core/dom.js";
 import { backendErrorExplanation, backendGetJson } from "../core/api.js";
 import { claimStatusLabel, relationshipLabel } from "../core/claims.js";
 import { t } from "../core/i18n.js";
@@ -172,9 +172,10 @@ function isCurrent(tool, generation) {
 async function reload(tool, generation, challenge = null) {
 	const data = await backendGetJson(`/v1/tools/${encodeURIComponent(tool)}/claim-options/`);
 	if (!data) throw new Error(t("claim.loadFailed", "Could not load relationship options."));
-	if (!isCurrent(tool, generation)) return false;
+	if (!isCurrent(tool, generation)) return;
 	render(data, challenge);
-	return true;
+	const drawer = root();
+	if (drawer && !drawer.contains(document.activeElement)) $(".claim-drawer__close", drawer)?.focus();
 }
 
 /** @param {SubmitEvent} event */
@@ -233,26 +234,26 @@ async function handleClick(event) {
 
 /** @param {string} toolName */
 export async function openClaimDrawer(toolName) {
+	const tool = String(toolName || "").trim();
+	if (!tool) return;
 	ensureDrawer();
-	currentTool = String(toolName || "").trim();
-	const generation = ++drawerGeneration;
-	const tool = currentTool;
-	lastFocus = /** @type {HTMLElement | null} */ (document.activeElement);
 	const drawer = root();
-	if (!drawer || !currentTool) return;
+	if (!drawer) return;
+	if (drawer.classList.contains("hidden")) {
+		lastFocus = /** @type {HTMLElement | null} */ (document.activeElement);
+	}
+	currentTool = tool;
+	const generation = ++drawerGeneration;
 	drawer.classList.remove("hidden");
 	drawer.setAttribute("aria-hidden", "false");
 	document.body.classList.add("claim-drawer-open");
+	$(".claim-drawer__close", drawer)?.focus();
 	const target = body();
 	if (target) {
 		target.innerHTML = `<p class="claim-drawer__loading">${t("claim.loading", "Loading proof methods…")}</p>`;
 	}
 	try {
-		if (!(await reload(tool, generation))) return;
-		window.setTimeout(
-			() => /** @type {HTMLElement | null} */ (body()?.querySelector("button, input, select"))?.focus(),
-			0
-		);
+		await reload(tool, generation);
 	} catch (error) {
 		if (target && isCurrent(tool, generation)) {
 			target.innerHTML = `<p class="claim-drawer__error" role="alert">${esc(backendErrorExplanation(error))}</p>`;
@@ -281,20 +282,15 @@ if (typeof document !== "undefined") {
 			return;
 		}
 		if (event.key !== "Tab") return;
-		const focusable = /** @type {HTMLElement[]} */ ([
-			...drawer.querySelectorAll(
-				'a[href], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-			)
-		]);
-		if (focusable.length === 0) return;
-		const first = focusable[0];
-		const last = focusable.at(-1);
-		if (event.shiftKey && document.activeElement === first) {
+		const focusable = $$(
+			'.claim-drawer__panel :is(a[href], button, input, select, textarea, [tabindex]):not(:disabled):not([tabindex="-1"])',
+			drawer
+		);
+		if (!drawer.contains(document.activeElement) && focusable.length > 0) {
 			event.preventDefault();
-			last?.focus();
-		} else if (!event.shiftKey && document.activeElement === last) {
-			event.preventDefault();
-			first.focus();
+			(event.shiftKey ? focusable[focusable.length - 1] : focusable[0]).focus();
+			return;
 		}
+		wrapTabFocus(event, focusable);
 	});
 }
