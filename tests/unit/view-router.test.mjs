@@ -444,14 +444,14 @@ test("dispatch a STATIC slug → viewStatic; an unknown slug → viewNotFound", 
 	assert.equal(staticViews.viewNotFound.mock.calls.length, 1);
 });
 
-/* ---- requireSignIn / setSignInFallback -------------------------------- */
-
 test.each(["/constructor", "/toString", "/__proto__"])(
 	"dispatch treats an inherited object property at %s as an unknown route",
 	async (path) => {
 		assert.deepEqual(await at(path), { tag: "notfound" });
 	}
 );
+
+/* ---- requireSignIn / setSignInFallback -------------------------------- */
 
 test("requireSignIn runs the view when signed in, else the fallback with title/lead", async () => {
 	const viewFn = vi.fn(() => ({ tag: "ok" }));
@@ -795,13 +795,14 @@ test.each(["error", "timeout"])("render: requests a fresh stylesheet after a loa
 		else vi.advanceTimersByTime(2000);
 		await firstRender;
 		assert.match(document.querySelector("#view").innerHTML, /API docs/);
-		assert.equal(firstLink.isConnected, false);
+		assert.equal(firstLink.isConnected, true);
 
 		const retryRender = router.render();
 		await flushUntil(() => document.querySelector(selector));
 		const retryLink = document.querySelector(selector);
 		assert.ok(retryLink);
 		assert.notEqual(retryLink, firstLink);
+		assert.equal(firstLink.isConnected, false);
 
 		const parallelRender = router.render();
 		await flushModuleLoad();

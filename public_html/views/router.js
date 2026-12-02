@@ -170,11 +170,15 @@ function styleLoaded(link) {
  * @returns {Promise<void>}
  */
 function loadRouteStyle(href) {
-	const loaded = findRouteStyle(href);
+	let loaded = findRouteStyle(href);
 	if (loaded && styleLoaded(loaded)) return Promise.resolve();
 	const cached = routeStyleLoads.get(href);
 	if (cached) return cached;
 
+	if (loaded?.hasAttribute("data-route-style-retry")) {
+		loaded.remove();
+		loaded = null;
+	}
 	const link = loaded || document.createElement("link");
 	if (!loaded) {
 		link.rel = "stylesheet";
@@ -202,8 +206,8 @@ function loadRouteStyle(href) {
 	);
 	const promise = attempt.then((success) => {
 		if (!success) {
-			// Let this render proceed and allow the next request to create a fresh link.
-			link.remove();
+			// A slow sheet can still style this view. Replace it on the next request only if it never loaded.
+			link.setAttribute("data-route-style-retry", "");
 			routeStyleLoads.delete(href);
 		}
 	});
