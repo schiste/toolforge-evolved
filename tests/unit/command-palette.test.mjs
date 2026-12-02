@@ -28,8 +28,8 @@ const SHELL = `
 		<div class="command-palette__box" role="dialog" aria-modal="true" aria-labelledby="command-title" aria-describedby="command-help">
 			<button type="button" data-command-close aria-label="Close command palette">Close</button>
 			<h2 id="command-title">Search Toolhub</h2>
-			<p id="command-help">Type a tool name or action, then use arrow keys and Enter.</p>
-			<label for="command-input">Search tools and actions</label>
+			<p id="command-help">Use the arrow keys to select a result, then press Enter.</p>
+			<label for="command-input">Search tools, skills, people, and actions</label>
 			<input id="command-input" role="combobox" aria-controls="command-list" aria-activedescendant="" />
 			<div id="command-status" aria-live="polite"></div>
 			<ul id="command-list" role="listbox"></ul>
@@ -53,6 +53,7 @@ const visible = (el) => {
 };
 
 beforeEach(() => {
+	history.replaceState({}, "", "/");
 	document.body.innerHTML = SHELL;
 	document.body.style.overflow = "";
 	vi.clearAllMocks();
@@ -68,7 +69,7 @@ test("shortcutLabel uses Mac and Windows/Linux conventions", () => {
 test("syncCommandPaletteChrome updates the platform shortcut and trigger name", () => {
 	syncCommandPaletteChrome();
 	assert.equal($(".command-trigger__label").textContent, "Search");
-	assert.match($("#command-palette-trigger").getAttribute("aria-label"), /Search tools and actions/);
+	assert.match($("#command-palette-trigger").getAttribute("aria-label"), /Search tools, skills, people, and actions/);
 	assert.ok($("[data-command-shortcut]").textContent.trim().length > 0);
 });
 
@@ -120,6 +121,15 @@ test("commandItems prepends a search action and filters route actions", () => {
 	);
 });
 
+test("catalog and people search are discoverable from the palette", () => {
+	const destinations = commandItems("")
+		.slice(0, 3)
+		.map((item) => item.href);
+	assert.deepEqual(destinations, ["/search", "/search?artifact_type=skill", "/people"]);
+	assert.equal(commandItems("skills")[1].href, "/search?artifact_type=skill");
+	assert.equal(commandItems("username")[1].href, "/people");
+});
+
 test("initCommandPalette wires the visible trigger and opens with focus", () => {
 	initCommandPalette();
 	click($("#command-palette-trigger"));
@@ -156,6 +166,26 @@ test("typing and Enter navigate to full search results", () => {
 	key(input, "Enter");
 	assert.deepEqual(routing.navigateTo.mock.calls[0], ["/search?q=global%20replace"]);
 	assert.equal($("#command-palette").classList.contains("hidden"), true);
+});
+
+test("the palette offers scoped AI skill search first in the skills catalog and keeps global search available", () => {
+	history.replaceState({}, "", "/search?artifact_type=skill&page=2");
+	initCommandPalette();
+	openCommandPalette();
+	const input = $("#command-input");
+	input.value = "page & revision";
+	input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+	assert.match($("#command-option-0").textContent, /Search AI skills/);
+	assert.match($("#command-option-1").textContent, /Find matching tools, skills, and people/);
+	key(input, "Enter");
+	assert.deepEqual(routing.navigateTo.mock.calls[0], ["/search?artifact_type=skill&q=page%20%26%20revision"]);
+
+	openCommandPalette();
+	input.value = "page & revision";
+	input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+	key(input, "ArrowDown");
+	key(input, "Enter");
+	assert.deepEqual(routing.navigateTo.mock.calls[1], ["/search?q=page%20%26%20revision"]);
 });
 
 test("arrow keys move the active option before activation", () => {
