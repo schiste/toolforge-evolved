@@ -169,6 +169,34 @@ test("openQuickView fetches when the tool is not cached", async () => {
 	expect(getTool).toHaveBeenCalledWith(base.name);
 });
 
+test.each(["navigation", "dismissal"])("a tool fetched after %s cannot open the quick view", async (action) => {
+	qvFixture();
+	const request = Promise.withResolvers();
+	getTool.mockReturnValue(request.promise);
+	const opening = openQuickView(base.name);
+
+	if (action === "navigation") document.dispatchEvent(new Event("toolhub:navigation-start"));
+	else closeQuickView();
+	request.resolve(base);
+	await opening;
+
+	assert.equal(document.querySelector("#qv").classList.contains("hidden"), true);
+	assert.equal(document.querySelector(".page").inert, false);
+});
+
+test("a missing tool fetched after navigation cannot redirect the page", async () => {
+	qvFixture();
+	const request = Promise.withResolvers();
+	getTool.mockReturnValue(request.promise);
+	const opening = openQuickView("ghost");
+	history.replaceState({}, "", "/about");
+	document.dispatchEvent(new Event("toolhub:navigation-start"));
+	request.resolve(null);
+	await opening;
+
+	assert.equal(location.pathname, "/about");
+});
+
 test("openQuickView navigates to the full page when the tool is not found", async () => {
 	history.pushState({}, "", "/");
 	qvFixture();

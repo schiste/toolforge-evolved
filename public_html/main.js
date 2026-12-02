@@ -60,11 +60,13 @@ activateDeferredStyles();
 
 /** @type {Promise<typeof import("./lib/organisms/quickview.js")> | null} */
 let quickViewModule = null;
+let quickViewActivation = 0;
 function loadQuickView() {
 	quickViewModule ||= import("./lib/organisms/quickview.js");
 	return quickViewModule;
 }
 function closeQuickViewIfLoaded() {
+	quickViewActivation += 1;
 	const qv = $("#qv");
 	if (!qv || qv.classList.contains("hidden")) return;
 	loadQuickView()
@@ -78,8 +80,11 @@ function trapQuickViewIfLoaded(e) {
 }
 /** @param {string} name */
 function openQuickViewFor(name) {
+	const activation = ++quickViewActivation;
 	loadQuickView()
-		.then((m) => m.openQuickView(name))
+		.then((m) => {
+			if (activation === quickViewActivation) return m.openQuickView(name);
+		})
 		.catch(() => undefined);
 }
 /** @param {() => void} task */

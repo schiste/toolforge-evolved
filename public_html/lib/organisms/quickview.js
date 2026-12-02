@@ -15,6 +15,12 @@ export const QV_TAG_LIMIT = 6;
 /* ---- Quick-view modal (peek from any listing) -------------------------- */
 /** @type {HTMLElement | null} */
 export let qvLastFocus = null;
+let quickViewRequest = 0;
+function cancelQuickViewRequest() {
+	quickViewRequest += 1;
+}
+document.addEventListener("toolhub:navigation-start", cancelQuickViewRequest);
+
 /** @param {boolean} on */
 export function setPageInert(on) {
 	$$("body > *").forEach((el) => {
@@ -69,10 +75,12 @@ export function quickViewBody(tool) {
 }
 /** @param {string} name */
 export async function openQuickView(name) {
+	const request = ++quickViewRequest;
 	/** @type {Tool | undefined} */
 	let tool = /** @type {Record<string, Tool | undefined>} */ (INDEX)[name];
 	if (!tool) {
 		const fetched = await getTool(name);
+		if (request !== quickViewRequest) return;
 		if (!fetched) {
 			navigateTo(toolHref(name));
 			return;
@@ -92,6 +100,7 @@ export async function openQuickView(name) {
 	$(".qv__x")?.focus();
 }
 export function closeQuickView() {
+	cancelQuickViewRequest();
 	const qv = $("#qv");
 	if (!qv || qv.classList.contains("hidden")) return;
 	qv.classList.add("hidden");
