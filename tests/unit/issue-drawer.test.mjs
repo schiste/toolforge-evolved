@@ -56,12 +56,17 @@ test("authenticated trigger replaces the external issue link", () => {
 	assert.equal(document.querySelector("[data-issue-external]").hidden, false);
 });
 
-test("signed-out floating trigger opens the Wikimedia sign-in prompt", () => {
+test("signed-out floating trigger opens and focuses the Wikimedia sign-in prompt", async () => {
 	setServerUser(null);
 	syncIssueReportTrigger();
-	document.querySelector("[data-issue-trigger-public]").click();
+	const trigger = document.querySelector("[data-issue-trigger-public]");
+	trigger.focus();
+	trigger.click();
 	assert.match(document.querySelector("#issue-drawer-body").textContent, /Sign in to report an issue/);
-	assert.equal(document.querySelector("#issue-drawer-body a").getAttribute("href"), "/login");
+	const signIn = document.querySelector("#issue-drawer-body a");
+	assert.equal(signIn.getAttribute("href"), "/login");
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.ok(document.activeElement === signIn, "opening moves focus to the sign-in link");
 });
 
 test("drawer collects context, requires review, then publishes the approved report", async () => {

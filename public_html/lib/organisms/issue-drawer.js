@@ -46,7 +46,9 @@ function body() {
 }
 
 function focusFirst() {
-	window.setTimeout(() => $("input, textarea, button", body() ?? undefined)?.focus(), 0);
+	const target = body();
+	if (!target) return;
+	window.setTimeout(() => $("input, textarea, button, a[href]", target)?.focus(), 0);
 }
 
 function contextSnapshot(includeConsole = true) {

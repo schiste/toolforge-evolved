@@ -156,6 +156,30 @@ test("toggleLangMenu opens a hidden menu and focuses first option", () => {
 	assert.equal(document.activeElement, first);
 });
 
+test("the open language picker moves focus with arrows and wraps at both ends", () => {
+	document.body.innerHTML = `<div id="langpicker"></div>`;
+	renderLangPicker();
+	toggleLangMenu();
+	const options = document.querySelectorAll(".lang__opt");
+	const first = options[0];
+	const second = options[1];
+	const last = options[options.length - 1];
+
+	for (const [key, expected] of [
+		["ArrowDown", second],
+		["ArrowUp", first],
+		["ArrowUp", last],
+		["ArrowDown", first]
+	]) {
+		const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+		document.activeElement.dispatchEvent(event);
+		assert.ok(event.defaultPrevented, `${key} should not scroll the page`);
+		assert.ok(document.activeElement === expected, `${key} moves focus to the adjacent language`);
+	}
+	assert.equal(first.getAttribute("aria-checked"), "true");
+	assert.equal(second.getAttribute("aria-checked"), "false");
+});
+
 test("toggleLangMenu closes an open menu and hides the note", () => {
 	menuFixture();
 	const m = /** @type {HTMLElement} */ (document.querySelector("#lang-menu"));
