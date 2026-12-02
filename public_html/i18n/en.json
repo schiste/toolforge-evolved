@@ -1232,6 +1232,7 @@
 	"savemenu.untitledList": "Untitled list",
 	"search.active": "Active",
 	"search.archived": "Archived",
+	"search.authorSuggestion": "Search all categories for $1",
 	"search.browseAiSkills": "Browse AI skills",
 	"search.browseTools": "Browse tools",
 	"search.cachedCanonicalData": "showing the last published catalog generation",

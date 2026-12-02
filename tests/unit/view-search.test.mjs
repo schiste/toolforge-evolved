@@ -974,14 +974,20 @@ test("global search keeps published AI skills visible when the tool index is dow
 	setUrl("q=fuzaheado");
 	h.apiGet.mockRejectedValue(new Error("tools offline"));
 	h.backendGetJson.mockImplementation(async (path) =>
-		path.startsWith("/v1/catalog/artifacts/") ? { count: 50, results: [skillArtifact] } : null
+		path.startsWith("/v1/catalog/artifacts/")
+			? { count: 50, suggested_author: "fuzheado", results: [skillArtifact] }
+			: null
 	);
 	const result = await search.viewSearch();
 	document.body.innerHTML = result.html;
 	assert.equal(document.querySelector("h1").textContent, "Search results");
 	const section = document.querySelector('[aria-labelledby="search-skill-results"]');
 	assert.ok(section.textContent.includes("lookup"));
-	assert.equal(section.querySelector("p a").getAttribute("href"), "/search?artifact_type=skill&q=fuzaheado");
+	assert.equal(
+		section.querySelector('a[href="/search?artifact_type=skill&q=fuzaheado"]').getAttribute("href"),
+		"/search?artifact_type=skill&q=fuzaheado"
+	);
+	assert.ok(section.querySelector('a[href="/search?q=fuzheado"]'));
 	assert.match(section.textContent, /50 skills/);
 	assert.match(result.html, /Tool results could not be loaded/);
 	assert.doesNotMatch(result.html, /No tools match/);
