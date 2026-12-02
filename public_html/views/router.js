@@ -172,7 +172,8 @@ function styleLoaded(link) {
 function loadRouteStyle(href) {
 	const loaded = findRouteStyle(href);
 	if (loaded && styleLoaded(loaded)) return Promise.resolve();
-	if (routeStyleLoads.has(href)) return /** @type {Promise<void>} */ (routeStyleLoads.get(href));
+	const cached = routeStyleLoads.get(href);
+	if (cached) return cached;
 
 	const link = loaded || document.createElement("link");
 	if (!loaded) {
@@ -181,26 +182,31 @@ function loadRouteStyle(href) {
 		link.dataset.routeStyle = routeStyleKey(href);
 	}
 
-	const promise = /** @type {Promise<void>} */ (
+	const attempt = /** @type {Promise<boolean>} */ (
 		new Promise((resolve) => {
-			let settled = false;
-			/** @type {ReturnType<typeof setTimeout> | null} */
-			let timer = null;
-			const done = () => {
-				if (settled) return;
-				settled = true;
-				if (timer) window.clearTimeout(timer);
-				link.removeEventListener("load", done);
-				link.removeEventListener("error", done);
-				resolve();
-			};
-			timer = window.setTimeout(done, 2000);
-			link.addEventListener("load", done);
-			link.addEventListener("error", done);
+			const onLoad = () => done(true);
+			const onFailure = () => done(false);
+			const timer = window.setTimeout(onFailure, 2000);
+			/** @param {boolean} success */
+			function done(success) {
+				window.clearTimeout(timer);
+				link.removeEventListener("load", onLoad);
+				link.removeEventListener("error", onFailure);
+				resolve(success);
+			}
+			link.addEventListener("load", onLoad);
+			link.addEventListener("error", onFailure);
 			if (!loaded) document.head.append(link);
-			if (styleLoaded(link)) done();
+			if (styleLoaded(link)) onLoad();
 		})
 	);
+	const promise = attempt.then((success) => {
+		if (!success) {
+			// Let this render proceed and allow the next request to create a fresh link.
+			link.remove();
+			routeStyleLoads.delete(href);
+		}
+	});
 	routeStyleLoads.set(href, promise);
 	return promise;
 }
@@ -402,7 +408,7 @@ export function dispatch() {
 		const action = seg[1] === "confirm" || seg[1] === "unsubscribe" ? seg[1] : undefined;
 		return loadDigests().then((module) => module.viewDigests(action ? undefined : seg[1], seg[2], action));
 	}
-	if (ROUTES[/** @type {keyof typeof ROUTES} */ (seg[0])]) {
+	if (Object.hasOwn(ROUTES, seg[0])) {
 		return ROUTES[/** @type {keyof typeof ROUTES} */ (seg[0])]();
 	}
 	if (isStaticSlug(seg[0])) return loadStatic().then((m) => m.viewStatic(seg[0]));
