@@ -1086,7 +1086,7 @@
 	color: var(--color-text-secondary);
 	background: var(--color-surface);
 	border: var(--border-base);
-	border-radius: var(--radius-xs);
+	border-radius: var(--radius-sm);
 	font-size: var(--fs-caption);
 	line-height: 1.4;
 }
@@ -1601,7 +1601,7 @@ li.le__empty {
 	text-decoration: none;
 }
 .lang__opt:focus-visible {
-	outline: none;
+	outline: var(--focus-outline);
 }
 .acct__menu hr {
 	border: none;

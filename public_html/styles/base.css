@@ -62,7 +62,7 @@ body {
 	background: var(--color-surface);
 	font-family: var(--font-sans);
 	font-size: var(--fs-body);
-	line-height: 1.5;
+	line-height: var(--line-height-body);
 }
 
 /* Typography: system sans for headings/UI (var(--font-sans)), system serif for prose. */
@@ -189,7 +189,7 @@ a:hover {
 	border-collapse: collapse;
 	font-family: var(--font-sans);
 	font-size: var(--fs-small);
-	line-height: var(--lh-body);
+	line-height: var(--line-height-body);
 }
 .prose caption {
 	padding: var(--space-0) var(--space-0) var(--space-2);
@@ -225,7 +225,7 @@ select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible,
 [role="button"]:focus-visible {
-	outline: 0;
+	outline: var(--focus-outline);
 	box-shadow: var(--focus-ring);
 }
 

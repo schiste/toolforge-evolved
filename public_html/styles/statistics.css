@@ -187,14 +187,14 @@
 	width: 100%;
 	height: 0.8rem;
 	border: none;
-	background: var(--color-surface-subtle);
+	background: var(--color-surface-muted);
 }
 
 .statistics-coverage meter::-webkit-meter-bar,
 .statistics-histogram meter::-webkit-meter-bar {
 	border: none;
 	border-radius: 0;
-	background: var(--color-surface-subtle);
+	background: var(--color-surface-muted);
 }
 
 .statistics-coverage meter::-webkit-meter-optimum-value,
