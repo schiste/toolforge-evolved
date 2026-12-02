@@ -100,7 +100,7 @@ const SHELL = `
 		<h2 id="command-title" data-i18n="commandPalette.title">Search Toolhub</h2>
 		<p id="command-help">help</p>
 		<label for="command-input">field</label>
-		<input id="command-input" aria-controls="command-list" aria-activedescendant="" placeholder="Search tools or actions..." data-i18n-placeholder="commandPalette.inputPlaceholder" />
+		<input id="command-input" aria-controls="command-list" aria-activedescendant="" placeholder="Search tools, skills, people, or actions…" data-i18n-placeholder="commandPalette.inputPlaceholder" />
 		<div id="command-status" aria-live="polite"></div>
 		<ul id="command-list" role="listbox"></ul>
 	</div>
@@ -221,7 +221,7 @@ test("importing main wires locale, theme, account, langpicker and the initial re
 	assert.equal($('[data-footer-section="project"] a[href="/api-docs"]').textContent, "API explorer");
 	assert.equal($('[data-footer-section="project"] a[href="/health-score"]').textContent, "Health score system");
 	assert.equal($("#command-title").textContent, "Search Toolhub");
-	assert.equal($("#command-input").getAttribute("placeholder"), "Search tools or actions...");
+	assert.equal($("#command-input").getAttribute("placeholder"), "Search tools, skills, people, or actions…");
 	assert.equal($(".footer__legal").textContent, "Catalog content under CC0 · Toolhub Evolved v0.2.0");
 	assert.equal(account.renderAccount.mock.calls.length > 0, true);
 	assert.equal(account.syncSubmitButton.mock.calls.length > 0, true);
