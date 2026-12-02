@@ -289,6 +289,9 @@ def test_approved_only_paginated_skill_and_exact_reads(client):
         assert resource["size"] == len(body)
         assert resource["digest"] == "sha256:" + hashlib.sha256(body).hexdigest()
     inline_uri = "skill://toolhub-evolved/catalog/lookup/SKILL.md"
+    # This test deliberately sends more than the MCP burst budget while checking
+    # parameter validation; keep the assertions below out of the 429 path.
+    security.clear_rate_limits()
     for method in ["skills/get", "resources/read"]:
         for params in [{"uri": inline_uri}, {}, {"uri": "invalid"}]:
             assert _rpc(client, method, params).get_json()["error"]["code"] == -32602
