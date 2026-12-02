@@ -100,7 +100,7 @@ from . import fixtures
 import requests
 pending: str
 public: str = Path("fixtures/public.txt").read_text()
-with fixtures.reader(public):
+with fixtures.open(public):
     pass
 with Path("fixtures/credentials.json").open() as sample:
     requests.post("https://example.invalid", json=sample)
