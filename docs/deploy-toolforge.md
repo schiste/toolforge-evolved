@@ -140,12 +140,17 @@ limiter is now active.
 
 The `/mcp` endpoint (POST only) exposes catalog discovery as a stateless HTTP MCP
 server for use in LLM workflows. It requires the same ProxyFix configuration as
-the facets endpoints, but uses its own rate limit of 60 requests per rolling
-minute per client IP (separate from the 120-per-minute facets limit). The four
-existing tools and the additive Skills extension read the synchronized local
-catalog database; serving an MCP request never contacts Toolhub. Browser visitors
-who open `/mcp` with GET receive a JSON 405 response pointing to the public setup
-guide at `/mcp-server`.
+the facets endpoints. Each worker enforces independent per-client-IP rolling caps
+of 10 requests per second, 60 per minute, and 600 per hour, separate from the
+120-per-minute facets limit. Counters are in memory, reset on worker restart, and
+are not shared across workers, so the aggregate allowance can be higher when
+requests are distributed across multiple workers. MCP JSON request bodies are
+limited to 1 MiB. The endpoint accepts browser Origin only from
+`https://toolhub-evolved.toolforge.org`; non-browser clients may omit Origin. The
+four existing tools and the additive Skills extension read the synchronized
+local catalog database; serving an MCP request never contacts Toolhub. Browser
+visitors who open `/mcp` with GET receive a JSON 405 response pointing to the
+public setup guide at `/mcp-server`.
 
 The Skills extension declares `io.modelcontextprotocol/skills`. Search for
 published skills in Browse Skills, `GET /v1/catalog/artifacts/?artifact_type=skill`,
@@ -154,20 +159,29 @@ skill. Copy its full resource URI into `skills/get` to read provenance and the
 file manifest, then call `resources/read` separately for each needed file. The
 URI pins the digest, so a repository can publish several skills and multiple
 repositories can use the same name. The provider serves approved bytes from the
-local database and performs no upstream fetch during an MCP request.
+local database, verifies requested file digests, and performs no upstream fetch
+during an MCP request.
 
 ### Review and publish a third-party skill
 
-The repository-analysis worker records risk signals for discoveries. It checks
-for sensitive data collection, access to restricted local stores, external
-transfer, requests to disclose private context, instructions that try to
-override higher-priority messages, prompt role markers, and instructions to
-conceal actions. Findings include the rule and file location. Use the same
-commit and source reported by the worker to review the entire bundle in a
-local clone. Static checks can miss harmful behavior and can flag examples
-quoted in documentation. Approval applies to the exact digest and current
-screening policy. A policy upgrade requires a fresh review and approval before
-previously published third-party bundles appear in the catalog or MCP again.
+The repository-analysis worker statically screens discovered bundles for
+sensitive-data collection, restricted local-store access, external transfers
+(including possible data exfiltration), private-context disclosure, prompt
+injection or attempts to override higher-priority messages, role-like prompt
+markers, concealment, dynamic or remote code execution, active markup, secret
+or repository metadata access, and opaque or unreviewable files. Findings include
+the rule and file location. The scanner does not execute skill code. Use the same
+commit and source reported by the worker to review the entire bundle in a local
+clone. Static checks can miss harmful behavior and can flag examples quoted in
+documentation; findings are risk signals, and a clean scan is not a safety
+guarantee. Approval by a named reviewer applies to the exact digest and current
+screening policy. Changed content or a policy upgrade requires a fresh review and
+approval before the bundle can be published or served again.
+
+Screening is bounded to 512 files, 16 MiB total bundle size, and 256 KiB per
+file; at most 24 findings are retained. A bundle that exceeds a scan limit is
+incomplete and cannot be approved or published. The Flask request-body cap for
+MCP JSON-RPC is 1 MiB.
 
 ```bash
 python proxy/publish_skill.py --repo-dir "$skill_checkout" --root "$skill_root" \

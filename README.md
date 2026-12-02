@@ -68,9 +68,9 @@ stored.
 
 Toolhub Evolved exposes catalog discovery as a stateless HTTP MCP server for use
 in LLM-based workflows. Any MCP-capable client can add the endpoint and access
-four tools plus a prior-art-review prompt. When Evolved skill manifests are
-indexed, the same endpoint also exposes them through the experimental MCP
-Skills extension. The public
+four tools plus a prior-art-review prompt. The endpoint also exposes
+locally approved Evolved skill snapshots through the experimental MCP Skills
+extension. The public
 [`/mcp-server`](https://toolhub-evolved.toolforge.org/mcp-server) guide includes
 separate, verified setup examples for Claude Code, Visual Studio Code, Cursor,
 and raw HTTP.
@@ -100,7 +100,7 @@ Skills stay outside `tools/list` and are identified by their URI rather than by
 name alone. This keeps same-named skills in different repositories distinct and
 leaves existing catalog-tool clients unchanged.
 
-The endpoint speaks both legacy `initialize`-handshake protocol (2025-06-18 and earlier) and the newer 2026-07-28 stateless revision. Rate-limited to 60 requests per rolling minute per client IP; no session cookies and no request-time Toolhub call. See [`docs/deploy-toolforge.md`](docs/deploy-toolforge.md) for deployment notes and conformance testing with the official MCP inspector.
+The endpoint speaks both legacy `initialize`-handshake protocol (2025-06-18 and earlier) and the newer 2026-07-28 stateless revision. Each worker allows 10 requests per rolling second, 60 per rolling minute, and 600 per rolling hour per client IP; in-memory counters are not shared across workers. MCP JSON bodies are capped at 1 MiB, browser Origins are checked, and there are no session cookies or request-time Toolhub calls. Third-party skill scans are static and digest-bound to named human approval; see the public MCP guide and [`docs/deploy-toolforge.md`](docs/deploy-toolforge.md) for the screening policy and deployment details.
 
 **Claude skill** — [`skills/toolhub-discovery/`](skills/toolhub-discovery/) holds an optional skill for Claude Code and claude.ai. It is deliberately thin: the review methodology lives in the `prior-art-review` prompt above, so it reaches every MCP client and has one place to be corrected. What the skill adds is the part a prompt cannot do — it fires on its own when someone starts describing a tool idea, rather than waiting to be invoked by a user who already knows to check. Copy the directory into `~/.claude/skills/` to install it; the MCP server must be configured first.
 
