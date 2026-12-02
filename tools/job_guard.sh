@@ -138,26 +138,69 @@ lock_age_seconds() {
 	echo $(($(date +%s) - lock_started))
 }
 
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-	reclaimed=0
-	if [ "$STALE_AFTER" -gt 0 ] && lock_age="$(lock_age_seconds)" && [ "$lock_age" -ge "$STALE_AFTER" ]; then
-		# Abandoned, not overlapping: stderr so the failure mail reports that a
-		# previous run died without releasing its lock.
-		echo "job-guard: reclaiming $JOB_NAME lock abandoned ${lock_age}s ago" >&2
-		rmdir "$LOCK_DIR" 2>/dev/null || true
-		mkdir "$LOCK_DIR" 2>/dev/null && reclaimed=1
+child=""
+heartbeat=""
+cleanup() {
+	# Stop the heartbeat before releasing, or it can recreate the directory it
+	# was touching a moment after rmdir and lock the job out for good.
+	if [ -n "$heartbeat" ]; then
+		kill "$heartbeat" 2>/dev/null || true
+		wait "$heartbeat" 2>/dev/null || true
 	fi
-	if [ "$reclaimed" -eq 0 ]; then
-		# stdout, not stderr: a skipped overlap is a deliberate non-run with a
-		# zero exit, like --reset and the disabled branch below. Minute-scheduled
-		# jobs overlap routinely, and routing that to <job>.err buries real
-		# failures.
+	rmdir "$LOCK_DIR" 2>/dev/null || true
+}
+terminated() {
+	trap '' HUP INT TERM
+	# The platform stops a job by signalling this shell and killing the pod a
+	# grace period later, so this is the only chance to hand the lock back.
+	# Stop the child first and wait for it: releasing the lock while the child
+	# is still writing would let the next tick start a second concurrent run,
+	# which is the one thing the lock exists to prevent.
+	if [ -n "$child" ]; then
+		kill "$child" 2>/dev/null || true
+		wait "$child" 2>/dev/null || true
+	fi
+	cleanup
+	trap - 0
+	exit $((128 + $1))
+}
+
+# Remember a stop while acquiring a lock or starting a child. The signal can be
+# handled as soon as the shell knows which resources this invocation owns.
+pending_signal=0
+defer_termination() {
+	trap 'pending_signal=1' HUP
+	trap 'pending_signal=2' INT
+	trap 'pending_signal=15' TERM
+}
+resume_termination() {
+	trap 'terminated 1' HUP
+	trap 'terminated 2' INT
+	trap 'terminated 15' TERM
+	if [ "$pending_signal" -ne 0 ]; then
+		terminated "$pending_signal"
+	fi
+}
+
+defer_termination
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+	if [ "$STALE_AFTER" -gt 0 ] && [ -d "$LOCK_DIR" ] &&
+		lock_age="$(lock_age_seconds)" && [ "$lock_age" -ge "$STALE_AFTER" ] &&
+		rmdir "$LOCK_DIR" 2>/dev/null; then
+		echo "job-guard: reclaiming $JOB_NAME lock abandoned ${lock_age}s ago" >&2
+	fi
+	# Retry in case reclamation or the previous owner released the lock.
+	if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+		if [ ! -d "$LOCK_DIR" ]; then
+			echo "job-guard: cannot acquire $JOB_NAME lock at $LOCK_DIR" >&2
+			exit 1
+		fi
+		# A routine overlap goes to stdout so it does not bury job failures.
 		printf '%s\n' "job-guard: another $JOB_NAME invocation is already running; skipping"
 		exit 0
 	fi
 fi
-child=""
-heartbeat=""
+trap cleanup 0
 # Touch the lock while this run works, so its age means "silent since" rather
 # than "started at". Backgrounded rather than woven into the child's own loop
 # because the guard wraps arbitrary commands and cannot ask them to check in.
@@ -194,33 +237,7 @@ if [ "$STALE_AFTER" -gt 0 ] && [ "$HEARTBEAT_SECONDS" -gt 0 ]; then
 	) >/dev/null 2>&1 </dev/null &
 	heartbeat=$!
 fi
-cleanup() {
-	# Stop the heartbeat before releasing, or it can recreate the directory it
-	# was touching a moment after rmdir and lock the job out for good.
-	if [ -n "$heartbeat" ]; then
-		kill "$heartbeat" 2>/dev/null || true
-		wait "$heartbeat" 2>/dev/null || true
-	fi
-	rmdir "$LOCK_DIR" 2>/dev/null || true
-}
-terminated() {
-	# The platform stops a job by signalling this shell and killing the pod a
-	# grace period later, so this is the only chance to hand the lock back.
-	# Stop the child first and wait for it: releasing the lock while the child
-	# is still writing would let the next tick start a second concurrent run,
-	# which is the one thing the lock exists to prevent.
-	if [ -n "$child" ]; then
-		kill "$child" 2>/dev/null || true
-		wait "$child" 2>/dev/null || true
-	fi
-	cleanup
-	trap - 0
-	exit $((128 + $1))
-}
-trap cleanup 0
-trap 'terminated 1' HUP
-trap 'terminated 2' INT
-trap 'terminated 15' TERM
+resume_termination
 
 if [ "$RESET" -eq 1 ]; then
 	rm -f "$STATE_FILE"
@@ -274,8 +291,10 @@ set +e
 # what turns the abandoned-lock reclaim back into the last resort it was
 # written to be. "wait" reports the child's own exit status, so nothing
 # downstream can tell the difference.
+defer_termination
 "$@" &
 child=$!
+resume_termination
 wait "$child"
 status=$?
 child=""

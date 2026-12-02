@@ -53,6 +53,21 @@ def test_guard_reports_a_skipped_overlap_on_stdout_without_running_the_child(tmp
     assert not marker.exists()
 
 
+def test_guard_reports_a_blocked_lock_path_as_a_failure(tmp_path):
+    lock = tmp_path / "guard" / ".example.lock"
+    lock.parent.mkdir()
+    lock.write_text("unexpected file")
+    marker = tmp_path / "runs"
+
+    result = run_guard(tmp_path, "sh", "-c", 'touch "$1"', "sh", str(marker))
+
+    assert result.returncode == 1
+    assert "cannot acquire example lock" in result.stderr
+    assert "already running" not in result.stdout
+    assert lock.read_text() == "unexpected file"
+    assert not marker.exists()
+
+
 def test_guard_reset_allows_success_and_success_clears_streak(tmp_path):
     failing = run_guard(tmp_path, "sh", "-c", "exit 3")
     assert failing.returncode == 3
@@ -238,6 +253,37 @@ def test_a_terminated_run_hands_its_lock_back_instead_of_orphaning_it(tmp_path):
 
     assert not lock.exists()
     assert guard.returncode == 128 + signal.SIGTERM
+
+
+def test_guard_handles_term_during_lock_acquisition(tmp_path):
+    lock = tmp_path / "guard" / ".example.lock"
+    release = tmp_path / "release-mkdir"
+    marker = tmp_path / "child"
+    mkdir = tmp_path / "mkdir"
+    mkdir.write_text(
+        '#!/bin/sh\n'
+        '/bin/mkdir "$@" || exit $?\n'
+        'if [ "$1" = "$GUARD_TEST_LOCK" ]; then\n'
+        '    while [ ! -f "$GUARD_TEST_RELEASE" ]; do /bin/sleep 0.02; done\n'
+        'fi\n'
+    )
+    mkdir.chmod(0o755)
+    env = _guard_env(tmp_path)
+    env.update(PATH=f"{tmp_path}{os.pathsep}{env['PATH']}", GUARD_TEST_LOCK=str(lock), GUARD_TEST_RELEASE=str(release))
+    with subprocess.Popen(
+        ["sh", str(GUARD), "--job-name", "example", "--", "sh", "-c", 'touch "$1"', "sh", str(marker)],
+        cwd=ROOT,
+        env=env,
+    ) as guard:
+        try:
+            assert _eventually(lock.exists), "the guard never acquired its lock"
+            guard.send_signal(signal.SIGTERM)
+        finally:
+            release.touch()
+        assert guard.wait(timeout=10) == 128 + signal.SIGTERM
+
+    assert not lock.exists()
+    assert not marker.exists()
 
 
 def test_a_terminated_run_stops_its_child_before_releasing_the_lock(tmp_path):
