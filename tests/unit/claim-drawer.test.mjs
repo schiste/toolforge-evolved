@@ -108,3 +108,56 @@ test("claim drawer ignores an older tool response after a newer tool is opened",
 	]);
 	assert.ok(!document.body.textContent.includes("Wrong stale person"));
 });
+
+test("claim drawer contains keyboard focus while loading and after a load error", async () => {
+	const opener = document.createElement("button");
+	document.body.append(opener);
+	try {
+		opener.focus();
+		let rejectOptions;
+		h.backendGetJson.mockReturnValueOnce(
+			new Promise((_resolve, reject) => {
+				rejectOptions = reject;
+			})
+		);
+		const opening = openClaimDrawer("ada-tool");
+		const close = document.querySelector(".claim-drawer__close");
+		assert.ok(document.activeElement === close, "opening moves focus into the drawer immediately");
+
+		for (const shiftKey of [false, true]) {
+			const tab = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+			close.dispatchEvent(tab);
+			assert.ok(tab.defaultPrevented);
+			assert.ok(document.activeElement === close, "Tab wraps while the close button is the only control");
+		}
+
+		rejectOptions(new Error("Options request failed"));
+		await opening;
+		assert.ok(document.querySelector("[data-claim-drawer-body] [role=alert]"));
+		assert.ok(document.activeElement === close, "a load error keeps focus in the drawer");
+
+		close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		assert.ok(document.activeElement === opener, "Escape restores focus to the opener");
+	} finally {
+		opener.remove();
+	}
+});
+
+test("claim drawer restores focus after replacing the control that submitted a claim", async () => {
+	h.backendGetJson.mockResolvedValue(options());
+	h.serverWrite.mockResolvedValue({ claims: [{ id: 1 }] });
+	await openClaimDrawer("ada-tool");
+	await tick();
+
+	const form = document.querySelector('[data-claim-method="author_display_name"]');
+	const submit = form.querySelector('button[type="submit"]');
+	submit.focus();
+	form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+	await tick();
+
+	assert.equal(submit.isConnected, false);
+	assert.ok(
+		document.activeElement === document.querySelector(".claim-drawer__close"),
+		"focus returns to the close button when the submitted control is removed"
+	);
+});
