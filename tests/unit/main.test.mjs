@@ -356,6 +356,32 @@ test("clicking a theme option sets the choice and re-renders; a stray click does
 	assert.equal(theme.setThemeChoice.mock.calls.length, 0);
 });
 
+test("theme arrow keys wrap focus and keep the selected radio in the tab order", () => {
+	const light = $('#theme-toggle [data-theme-choice="light"]');
+	const dark = $('#theme-toggle [data-theme-choice="dark"]');
+	const html = document.documentElement;
+	try {
+		dark.focus();
+		theme.setThemeChoice.mockImplementationOnce((choice) => html.setAttribute("data-theme", choice));
+		const arrow = new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true });
+		dark.dispatchEvent(arrow);
+		assert.equal(arrow.defaultPrevented, true);
+		assert.equal(document.activeElement, light);
+		assert.equal(light.getAttribute("aria-checked"), "true");
+		assert.equal(light.tabIndex, 0);
+		assert.equal(dark.getAttribute("aria-checked"), "false");
+		assert.equal(dark.tabIndex, -1);
+
+		const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+		light.dispatchEvent(tab);
+		assert.equal(tab.defaultPrevented, false);
+	} finally {
+		light.blur();
+		html.setAttribute("data-theme", "dark");
+		mqlChange();
+	}
+});
+
 test("the prefers-color-scheme change listener re-renders the theme toggle", () => {
 	assert.equal(typeof mqlChange, "function");
 	document.documentElement.setAttribute("data-theme", "light");
