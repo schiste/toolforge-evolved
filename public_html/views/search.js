@@ -16,7 +16,8 @@ import { button } from "../lib/atoms/button.js";
 import { FACET_GROUPS, renderFacetGroup } from "../lib/molecules/facet-group.js";
 import { renderPager } from "../lib/molecules/pager.js";
 import { toolCard } from "../lib/organisms/tool-card.js";
-import { skillsCatalogHref, viewSkillsCatalog } from "./skills.js";
+import { searchPeoplePreview } from "./search-people.js";
+import { searchSkillsPreview, skillsCatalogHref, viewSkillsCatalog } from "./skills.js";
 
 /*
  * Every box in the Status group reads the same way: ticked means "include these
@@ -148,7 +149,7 @@ export async function viewSearch() {
 	// Stryker disable next-line StringLiteral: when location.search is empty the fallback feeds URLSearchParams; "" yields no params and any sentinel yields a single unread key, so reads (q, page, *__term, …) are unaffected — equivalent.
 	const usp = new URLSearchParams(location.search || "");
 	if (usp.get("artifact_type") === "skill") return viewSkillsCatalog(usp);
-	const q = usp.get("q") || "";
+	const q = (usp.get("q") || "").trim();
 	// Stryker disable next-line StringLiteral: when the page param is absent the fallback is parsed; "" and any sentinel both yield NaN (→ page 1) — equivalent.
 	const page = Math.max(1, Number.parseInt(usp.get("page") ?? "", 10) || 1);
 	const pageSize = resolvePageSize(usp.get("page_size"));
@@ -174,6 +175,8 @@ export async function viewSearch() {
 			selected.add(`${k}=${v}`);
 		}
 	}
+	const hasToolFilters = usp.has("status") || selected.size > 0;
+	const globalQuery = Boolean(q && page === 1 && !hasToolFilters && usp.get("artifact_type") !== "tool");
 	const facetApi = new URLSearchParams(api);
 	facetApi.delete("page");
 	facetApi.delete("page_size");
@@ -195,6 +198,7 @@ export async function viewSearch() {
 					canonicalFallback: false
 				};
 			} catch (error) {
+				if (selected.size > 0) throw error;
 				const cached = await cachedCanonicalTools({
 					q,
 					limit: page * pageSize,
@@ -203,7 +207,10 @@ export async function viewSearch() {
 				}).catch(() => []);
 				const offset = (page - 1) * pageSize;
 				const cachedResults = cached.slice(offset, offset + pageSize);
-				if (cachedResults.length === 0) throw error;
+				if (cachedResults.length === 0) {
+					if (!globalQuery) throw error;
+					return { data: { count: 0 }, results: [], canonicalFallback: false, unavailable: true };
+				}
 				return {
 					data: { count: cached.length, facets: {} },
 					results: cachedResults,
@@ -212,7 +219,12 @@ export async function viewSearch() {
 			}
 		})();
 
-	const [loaded, candidates] = await Promise.all([catalog(), page === 1 ? localCandidates(q) : Promise.resolve([])]);
+	const [loaded, candidates, skillResults, peopleResults] = await Promise.all([
+		catalog(),
+		page === 1 && !hasToolFilters ? localCandidates(q) : [],
+		globalQuery ? searchSkillsPreview(q) : "",
+		globalQuery ? searchPeoplePreview(q) : ""
+	]);
 	const data = loaded.data;
 	const initialFacetData = facetsWereCached ? await facetsPending : null;
 	/** @type {Tool[]} */
@@ -227,7 +239,7 @@ export async function viewSearch() {
 	if (sort === "complete") {
 		results.sort((a, b) => completeness(b).filled - completeness(a).filled || a.title.localeCompare(b.title));
 	}
-	results = rankFitsFirst(results);
+	if (sort === "relevance") results = rankFitsFirst(results);
 	const total = data.count || 0;
 	const pages = Math.max(1, Math.ceil(total / pageSize));
 	/** @param {any} facets */
@@ -238,8 +250,9 @@ export async function viewSearch() {
 	// Stryker disable next-line ConditionalExpression,EqualityOperator: firstResult/lastResult are only read in the results.length>0 branch of countHTML, where this guard is already true, so the empty-case value is never observed — equivalent.
 	const firstResult = results.length > 0 ? (page - 1) * pageSize + 1 : 0;
 	const lastResult = firstResult + results.length - 1;
-	const countHTML =
-		results.length > 0
+	const countHTML = loaded.unavailable
+		? t("search.toolsUnavailable", "Tool results could not be loaded.")
+		: results.length > 0
 			? t(
 					"search.showingRange",
 					"Showing $1-$2 of $3",
@@ -262,8 +275,9 @@ export async function viewSearch() {
 	const pageSizeOpts = PAGE_SIZE_OPTIONS.map(
 		(size) => `<option value="${size}">${t("search.perPage", "$1 per page", size)}</option>`
 	).join("");
-	const resultsHTML =
-		results.length > 0
+	const resultsHTML = loaded.unavailable
+		? ""
+		: results.length > 0
 			? `<ul class="card-grid grid-tools" role="list">${results.map((t) => `<li>${toolCard(t)}</li>`).join("")}</ul>`
 			: `<p class="empty">${t("search.noToolsMatch", "No tools match these filters.")}</p>`;
 	const localHTML =
@@ -277,15 +291,16 @@ export async function viewSearch() {
 		href: "/search",
 		cls: "facets__reset"
 	});
+	const searchLabel = t("search.globalLabel", "Search tools, skills, and people");
 	const html = `
 	<div class="container page">
-		<h1 class="page__title">${t("search.browseTools", "Browse tools")}</h1>
-		<p><a href="${esc(skillsCatalogHref({ q }))}">${t("search.browseSkills", "Browse skills")}</a></p>
+		<h1 class="page__title">${globalQuery ? t("search.resultsTitle", "Search results") : t("search.browseTools", "Browse tools")}</h1>
+		<p><a href="${esc(skillsCatalogHref({ q }))}">${t("search.browseAiSkills", "Browse AI skills")}</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="${t("search.filters", "Filters")}">
 				<form data-facet-q role="search">
-					<label for="facet-q" class="skip-label">${t("search.searchWithinTools", "Search within tools")}</label>
-					<input id="facet-q" class="facets__search" type="search" placeholder="${t("search.searchToolsPlaceholder", "Search tools…")}" autocomplete="off" value="${esc(q)}" />
+					<label for="facet-q" class="skip-label">${searchLabel}</label>
+					<input id="facet-q" class="facets__search" type="search" placeholder="${searchLabel}" autocomplete="off" value="${esc(q)}" />
 				</form>
 				${statusFacetHTML}
 				<div data-facet-groups${initialFacetData ? "" : ' aria-busy="true"'}>
@@ -293,7 +308,7 @@ export async function viewSearch() {
 				</div>
 				${clearFiltersBtn}
 			</aside>
-			<div class="browse__main">
+			<div class="browse__main">${skillResults}${peopleResults}${globalQuery ? `<h2>${t("shell.nav.tools", "Tools")}</h2>` : ""}
 				<div class="browse__bar">
 					<span class="browse__count" aria-live="polite">${countHTML}${q ? ` for &ldquo;<span${dirAttrs(q)}>${esc(q)}</span>&rdquo;` : ""}${countNoteHTML}</span>
 					<span class="browse__controls">
@@ -309,9 +324,9 @@ export async function viewSearch() {
 
 	function mount() {
 		if (!initialFacetData) {
+			const holder = /** @type {HTMLElement | null} */ ($("[data-facet-groups]"));
 			facetsPending.then((facetData) => {
-				const holder = /** @type {HTMLElement | null} */ ($("[data-facet-groups]"));
-				if (!holder) return;
+				if (!holder?.isConnected) return;
 				const rendered = renderFacets(facetData.facets || {});
 				holder.innerHTML =
 					rendered ||
@@ -326,6 +341,15 @@ export async function viewSearch() {
 			const u = new URLSearchParams();
 			const qv = /** @type {HTMLInputElement} */ ($input("#facet-q")).value.trim();
 			if (qv) u.set("q", qv);
+			if (usp.get("artifact_type") === "tool") u.set("artifact_type", "tool");
+			const visibleFacetValues = new Set(
+				$$(".facets input[data-facet]").map(
+					(c) => `${c.getAttribute("data-facet")}=${/** @type {HTMLInputElement} */ (c).value}`
+				)
+			);
+			for (const [k, v] of usp) {
+				if (k.endsWith("__term") && !visibleFacetValues.has(`${k}=${v}`)) u.append(k, v);
+			}
 			$$(".facets input[type=checkbox][data-facet]:checked").forEach((c) =>
 				u.append(
 					/** @type {string} */ (c.getAttribute("data-facet")),

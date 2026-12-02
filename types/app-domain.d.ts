@@ -97,6 +97,7 @@ interface CatalogSkillArtifact {
 	tool_names: string[];
 	evolved: {
 		artifact_type: "skill";
+		authors?: Array<{ display: string; name?: string; github_login?: string; person_id?: string }>;
 		artifact_id: string;
 		source: { id: string; repository: string };
 		revision: string;
