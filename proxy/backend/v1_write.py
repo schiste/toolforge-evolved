@@ -1033,6 +1033,7 @@ def write_list_retry(client_id: str) -> Response:
                 ToolList.client_id == client_id,
                 ToolList.user_id == user.id,
                 ToolList.deleted_at.is_(None),
+                ToolList.sync_status != SYNC_OFFICIAL,
             )
         ).scalar_one_or_none()
         if row is None:
@@ -1112,6 +1113,7 @@ def write_list_fallback_discard(client_id: str) -> Response:
                 ToolList.client_id == client_id,
                 ToolList.user_id == user.id,
                 ToolList.deleted_at.is_(None),
+                ToolList.sync_status != SYNC_OFFICIAL,
             )
         ).scalar_one_or_none()
         if row is None:
@@ -1141,6 +1143,7 @@ def write_crawler_url_retry(local_id: int) -> Response:
                 CrawlerUrl.id == local_id,
                 CrawlerUrl.user_id == user.id,
                 CrawlerUrl.enabled.is_(True),
+                CrawlerUrl.sync_status != SYNC_OFFICIAL,
             )
         ).scalar_one_or_none()
         if row is None:
@@ -1193,7 +1196,13 @@ def write_crawler_url_fallback_discard(local_id: int) -> Response:
     """Discard one local crawler URL fallback."""
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=current_user_id()))
     with db.session_scope() as s:
-        result = s.execute(delete(CrawlerUrl).where(CrawlerUrl.id == local_id, CrawlerUrl.user_id == user.id))
+        result = s.execute(
+            delete(CrawlerUrl).where(
+                CrawlerUrl.id == local_id,
+                CrawlerUrl.user_id == user.id,
+                CrawlerUrl.sync_status != SYNC_OFFICIAL,
+            )
+        )
         if result.rowcount == 0:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         common.emit_structured_activity(
@@ -1218,7 +1227,11 @@ def write_favorite_retry(tool_name: str) -> Response:
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
     with db.session_scope() as s:
         row = s.execute(
-            select(Favorite).where(Favorite.user_id == user.id, Favorite.tool_name == name)
+            select(Favorite).where(
+                Favorite.user_id == user.id,
+                Favorite.tool_name == name,
+                Favorite.sync_status != SYNC_OFFICIAL,
+            )
         ).scalar_one_or_none()
         if row is None:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
@@ -1276,7 +1289,13 @@ def write_favorite_fallback_discard(tool_name: str) -> Response:
         return common.bad("favorite needs a tool name")
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=current_user_id()))
     with db.session_scope() as s:
-        result = s.execute(delete(Favorite).where(Favorite.user_id == user.id, Favorite.tool_name == name))
+        result = s.execute(
+            delete(Favorite).where(
+                Favorite.user_id == user.id,
+                Favorite.tool_name == name,
+                Favorite.sync_status != SYNC_OFFICIAL,
+            )
+        )
         if result.rowcount == 0:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         common.emit_structured_activity(

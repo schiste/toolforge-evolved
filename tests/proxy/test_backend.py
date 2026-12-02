@@ -7128,10 +7128,18 @@ def test_write_retry_and_discard_paths_for_fallback_records(client, monkeypatch)
         ).status_code
         == 400
     )
+    def unexpected_upstream(*_args, **_kwargs):
+        pytest.fail("A completed fallback must not be sent to Toolhub again")
+
+    monkeypatch.setattr(toolhub.requests, "request", unexpected_upstream)
+    for endpoint in ("lists/demo-retry", f"crawler/urls/{crawler_id}", "user/favorites/retry-tool"):
+        assert client.post(f"/v1/write/{endpoint}/retry/", headers={"X-CSRF-Token": "tok"}).status_code == 404
+        assert client.delete(f"/v1/write/{endpoint}/fallback/", headers={"X-CSRF-Token": "tok"}).status_code == 404
     with db.session_scope() as s:
         assert s.query(ToolRecord).count() == 0
         assert s.query(ToolOverlay).count() == 0
         assert s.get(ToolList, "demo-retry").sync_status == "official"
+        assert s.get(ToolList, "demo-retry").deleted_at is None
         assert s.get(ToolList, "demo-discard").deleted_at is not None
         assert s.get(CrawlerUrl, crawler_id).sync_status == "official"
         assert s.get(CrawlerUrl, discard_crawler_id) is None
