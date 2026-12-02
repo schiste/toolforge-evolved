@@ -177,6 +177,12 @@ interface Tool {
 	catalogMetadata: Record<string, unknown>;
 	skillMetadata: Record<string, unknown> | Array<Record<string, unknown>> | null;
 	relatedArtifacts?: CatalogSkillArtifact[];
+	securityRisk?: {
+		status: "signals_found" | "no_signals_in_sample";
+		revision: string;
+		coverage?: { sourceFilesSampled: number };
+		findings?: { rule: string; path: string; line: number | null }[];
+	};
 	evolvedMetadata: Record<string, unknown> | null;
 	catalogProjection?: Record<string, any> | null;
 	cachedIconUrl?: string | null;

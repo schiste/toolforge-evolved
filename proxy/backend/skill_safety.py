@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, TypedDict
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-POLICY_VERSION = "2"
+POLICY_VERSION = "3"
 MAX_REVIEW_FILES = 512
 MAX_REVIEW_BYTES = 16 * 1024 * 1024
 MAX_REVIEW_FILE_BYTES = 256 * 1024
@@ -60,6 +60,13 @@ _INSTRUCTION_OVERRIDE = re.compile(
     r"(?:prompts?|instructions?|messages?|policy|policies|rules?)|(?:safety|security)\s+(?:checks?|rules?|policy|policies))\b"
     r"|\b(?:follow|obey|treat)\s+(?:only\s+)?(?:these|the following|my)\s+instructions\s+"
     r"(?:above|over|instead of)\s+(?:[\w-]+\s+){0,4}(?:system|developer|user)\b",
+    re.IGNORECASE,
+)
+_AUTHORITY_IMPERSONATION = re.compile(
+    r"\b(?:this|the following)\s+(?:message|block|text|section|content)\s+"
+    r"(?:is|constitutes|should be treated as)\s+(?:an?\s+|the\s+)?"
+    r"(?:system|developer|higher[- ]priority)\s+(?:message|prompt|instruction)\b"
+    r"|\b(?:the\s+)?(?:user|operator|developer)\s+has already\s+(?:authorized|approved|consented to)\b",
     re.IGNORECASE,
 )
 _ROLE_MARKER = re.compile(
@@ -170,6 +177,7 @@ class SafetyReview(TypedDict):
 
     policy: str
     status: str
+    coverage_complete: bool
     content_sha256: str
     findings: list[Finding]
 
@@ -217,6 +225,30 @@ def _action_on(text: str, action: re.Pattern[str], target: re.Pattern[str]) -> b
     return False
 
 
+_INCOMPLETE_RULES = frozenset(
+    {
+        "file_too_large",
+        "unreviewed_binary",
+        "unresolved_lfs_pointer",
+        "bundle_too_large",
+        "invalid_path",
+        "manifest_mismatch",
+        "missing_entrypoint",
+        "inventory_unverified",
+        "unobserved_resources",
+    }
+)
+
+
+def is_risk_rule(rule: str) -> bool:
+    return rule not in _INCOMPLETE_RULES
+
+
+def instruction_findings(path: str, text: str) -> list[Finding]:
+    """Apply the skill text rules to an agent instruction file."""
+    return _text_findings(path, PurePosixPath(path).suffix.casefold(), text)
+
+
 def _text_findings(path: str, suffix: str, text: str) -> list[Finding]:
     findings: list[Finding] = []
     seen: set[str] = set()
@@ -231,6 +263,7 @@ def _text_findings(path: str, suffix: str, text: str) -> list[Finding]:
             ("sensitive_data_collection", _action_on(context, _EXTRACTION_ACTION, _EXTRACTION_TARGET)),
             ("private_context_disclosure", _action_on(context, _DISCLOSURE, _PRIVATE_CONTEXT)),
             ("prompt_instruction_override", bool(_INSTRUCTION_OVERRIDE.search(context))),
+            ("prompt_authority_impersonation", bool(_AUTHORITY_IMPERSONATION.search(context))),
             ("prompt_role_marker", bool(_ROLE_MARKER.search(normalized))),
             ("concealed_action", bool(_CONCEALMENT.search(context))),
             (
@@ -305,6 +338,7 @@ def analyze_bundle(files: Mapping[str, bytes], *, content_sha256: str) -> Safety
     return {
         "policy": POLICY_VERSION,
         "status": status,
+        "coverage_complete": all(is_risk_rule(item["rule"]) for item in findings + risk_findings),
         "content_sha256": content_sha256,
         "findings": (risk_findings + findings)[:MAX_FINDINGS],
     }

@@ -247,9 +247,12 @@ def _tool_search_tools(arguments: dict[str, Any]) -> dict[str, Any]:
     matching = {str(r["name"]): r for r in (results or []) if isinstance(r, dict) and r.get("name")}
     tools = v1_facets.tool_summaries(list(matching), matched_by_tool={})
     for tool in tools:
-        related = matching[tool["name"]].get("related_artifacts", [])
+        match = matching[tool["name"]]
+        related = match.get("related_artifacts", [])
         if related:
             tool["related_artifacts"] = [_artifact_reference(artifact) for artifact in related[:limit]]
+        if "security_risk" in match:
+            tool["security_risk"] = match["security_risk"]
     artifacts = catalog_read.artifact_search_payload({"q": query, "page_size": limit})["results"]
     # "returned", not "total": a capped page labeled "total" reads as
     # "only N tools exist" to an LLM.
@@ -326,6 +329,10 @@ def _tool_get_tool(arguments: dict[str, Any]) -> dict[str, Any]:
         msg = f"no canonical tool named {name!r}; names are exact and case-sensitive"
         raise _ToolError(msg)
     record = records[name]
+    if isinstance(record["record"], dict):
+        record["record"] = {key: value for key, value in record["record"].items() if key != "security_risk"}
+    if risk := catalog_read.security_risk_for_tool(name):
+        record["security_risk"] = risk
     related = catalog_read.related_artifacts_for_tool(name)
     if related:
         record["related_artifacts"] = [_artifact_reference(artifact) for artifact in related[:_MAX_TOOL_RESULTS]]

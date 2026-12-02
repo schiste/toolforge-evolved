@@ -14,10 +14,27 @@ from urllib.parse import urlencode
 
 from sqlalchemy import func, select
 
-from backend import activity_privacy, api_cache, catalog_facets, db, list_revisions, paging, skill_snapshots
+from backend import (
+    activity_privacy,
+    api_cache,
+    catalog_facets,
+    db,
+    list_revisions,
+    paging,
+    repository_risk,
+    skill_snapshots,
+)
 from backend.canonical_tools import search_order, search_predicate
 from backend.catalog_facets import STATUS_VALUES, selected_statuses, status_predicate
-from backend.models import CanonicalToolCache, CatalogFacetValue, ToolCatalogSyncState, utcnow
+from backend.models import (
+    CanonicalToolCache,
+    CatalogFacetValue,
+    RepositoryAnalysisState,
+    SourceAnalysisReport,
+    ToolCatalogSyncState,
+    utcnow,
+)
+from backend.sync import REVIEW_APPROVED, SOURCE_REPOSITORY_SCAN
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -160,12 +177,41 @@ def _related_artifacts(session: Session, tool_names: list[str]) -> dict[str, lis
     return by_tool
 
 
-def _with_related_artifacts(record: dict[str, Any], related: list[dict[str, Any]]) -> dict[str, Any]:
+def _security_risks(session: Session, names: list[str]) -> dict[str, dict[str, Any]]:
+    if not names:
+        return {}
+    rows = session.execute(
+        select(RepositoryAnalysisState.tool_name, SourceAnalysisReport.report["securityRisk"])
+        .join(SourceAnalysisReport, SourceAnalysisReport.id == RepositoryAnalysisState.report_id)
+        .where(
+            RepositoryAnalysisState.tool_name.in_(names),
+            RepositoryAnalysisState.status == "analyzed",
+            SourceAnalysisReport.tool_name == RepositoryAnalysisState.tool_name,
+            SourceAnalysisReport.source_label == RepositoryAnalysisState.repository_url,
+            SourceAnalysisReport.source == SOURCE_REPOSITORY_SCAN,
+            SourceAnalysisReport.review_status == REVIEW_APPROVED,
+        )
+    )
+    return {name: risk for name, risk in rows if repository_risk.is_current(risk)}
+
+
+def security_risk_for_tool(name: str) -> dict[str, Any] | None:
+    """Return the report attached to this tool's current repository scan."""
+    with db.session_scope() as session:
+        return _security_risks(session, [name]).get(name)
+
+
+def _with_local_evidence(
+    record: dict[str, Any], related: list[dict[str, Any]], risk: dict[str, Any] | None
+) -> dict[str, Any]:
     result = dict(record)
-    # This field is reserved for references from the local review store.
+    # These fields come from local review and repository scan records.
     result.pop("related_artifacts", None)
+    result.pop("security_risk", None)
     if related:
         result["related_artifacts"] = related
+    if risk:
+        result["security_risk"] = risk
     return result
 
 
@@ -200,7 +246,9 @@ def search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask Multi
                 .limit(page_size)
             )
         )
-        related = _related_artifacts(session, [name for name, _ in rows])
+        names = [name for name, _ in rows]
+        related = _related_artifacts(session, names)
+        risks = _security_risks(session, names)
         facets = _facets_for(session, filtered, params) if _include_facets(params) else {}
     query = {key: value for key, value in params.items() if key not in {"page", "include_facets", "view"}}
     next_url = None
@@ -214,7 +262,10 @@ def search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask Multi
         "next": next_url,
         "previous": previous_url,
         "results": [
-            _with_related_artifacts(record, related[name]) if record is not None else None for name, record in rows
+            _with_local_evidence(record, related[name], repository_risk.summary(risks.get(name)))
+            if record is not None
+            else None
+            for name, record in rows
         ],
         "facets": facets,
         "canonical": True,
@@ -235,7 +286,12 @@ def tool_payload(name: str) -> dict[str, Any] | None:
         row = session.get(CanonicalToolCache, str(name or "").strip())
         if row is None or not isinstance(row.record, dict):
             return None
-        return _with_related_artifacts(row.record, _related_artifacts(session, [row.tool_name])[row.tool_name])
+        names = [row.tool_name]
+        return _with_local_evidence(
+            row.record,
+            _related_artifacts(session, names)[row.tool_name],
+            _security_risks(session, names).get(row.tool_name),
+        )
 
 
 def related_artifacts_for_tool(name: str) -> list[dict[str, Any]]:

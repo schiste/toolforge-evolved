@@ -30,7 +30,7 @@ def _skill(path: str, name: str, description: str = "A useful skill.", projects:
     }
 
 
-def test_scalar_and_path_helpers_cover_safe_and_unsafe_values(monkeypatch):
+def test_text_and_path_helpers_cover_safe_and_unsafe_values():
     assert skill_discovery._text(" value ") == "value"  # noqa: SLF001
     assert skill_discovery._text(3) == ""  # noqa: SLF001
     assert skill_discovery._safe_path("skills\\alpha\\SKILL.md") == "skills/alpha/SKILL.md"  # noqa: SLF001
@@ -45,25 +45,6 @@ def test_scalar_and_path_helpers_cover_safe_and_unsafe_values(monkeypatch):
     with pytest.raises(skill_discovery.SkillDiscoveryError, match="not text"):
         skill_discovery._content(None)  # noqa: SLF001
 
-    assert skill_discovery._scalar("") == ""  # noqa: SLF001
-    with pytest.raises(skill_discovery.SkillDiscoveryError, match="list"):
-        skill_discovery._scalar("['one']")  # noqa: SLF001
-    assert skill_discovery._scalar("[\"one\", \"two\"]") == ["one", "two"]  # noqa: SLF001
-    assert skill_discovery._scalar("'quoted'") == "quoted"  # noqa: SLF001
-    assert skill_discovery._scalar('"quoted"') == "quoted"  # noqa: SLF001
-    assert skill_discovery._scalar("true") is True  # noqa: SLF001
-    assert skill_discovery._scalar("false") is False  # noqa: SLF001
-    assert skill_discovery._scalar("null") is None  # noqa: SLF001
-    assert skill_discovery._scalar("plain") == "plain"  # noqa: SLF001
-    with pytest.raises(skill_discovery.SkillDiscoveryError, match="string"):
-        skill_discovery._scalar('"unterminated')  # noqa: SLF001
-    with pytest.raises(skill_discovery.SkillDiscoveryError, match="list"):
-        skill_discovery._scalar("[not-json")  # noqa: SLF001
-    monkeypatch.setattr(skill_discovery.json, "loads", lambda _value: {"not": "a list"})
-    with pytest.raises(skill_discovery.SkillDiscoveryError, match="array"):
-        skill_discovery._scalar("[object")  # noqa: SLF001
-
-
 def test_frontmatter_parser_handles_lists_and_rejects_malformed_documents():
     text = """---
 name: review
@@ -74,6 +55,10 @@ projects:
 enabled: true
 none: null
 labels: ["one", "two"]
+last_verified: 2026-09-29
+depends_on: [wikimedia-api-access]
+skill_discovery_hints:
+  - keywords: [sparql, wikidata]
 # ignored
 ---
 body
@@ -84,6 +69,9 @@ body
     assert values["enabled"] is True
     assert values["none"] is None
     assert values["labels"] == ["one", "two"]
+    assert values["last_verified"] == "2026-09-29"
+    assert values["depends_on"] == ["wikimedia-api-access"]
+    assert values["skill_discovery_hints"] == [{"keywords": ["sparql", "wikidata"]}]
     duplicate_projects = skill_discovery._frontmatter(  # noqa: SLF001
         '---\nname: review\ndescription: review\nprojects: ["enwiki", "enwiki"]\n---'
     )
@@ -92,14 +80,14 @@ body
     cases = [
         ("body", "start"),
         ("---\nname: review", "closed"),
-        ("---\n: value\n---", "key"),
-        ("---\nname: review\ninvalid\n---", "no key"),
+        ("---\n: value\n---", "invalid YAML"),
+        ("---\nname: review\ninvalid\n---", "invalid YAML"),
         ("---\nname: review\n---", "name and description"),
         ("---\ndescription: review\n---", "name and description"),
         ("---\nname: review\ndescription: review\nlicense: true\n---", "license must be"),
         ("---\nname: review\ndescription: review\nprojects: null\n---", "projects must be"),
         ("---\nname: review\ndescription: review\nprojects: [1]\n---", "projects entries"),
-        ("---\nname: review\ndescription: review\n---\n" + "x" * skill_discovery.MAX_FRONTMATTER_BYTES, "size"),
+        ("---\nname: review\ndescription: " + "x" * (64 * 1024) + "\n---", "size"),
     ]
     for invalid, message in cases:
         with pytest.raises(skill_discovery.SkillDiscoveryError, match=message):

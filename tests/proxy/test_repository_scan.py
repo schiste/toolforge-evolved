@@ -61,15 +61,25 @@ def test_repository_head_parses_only_head_sha(monkeypatch):
 
 
 def test_scan_tool_skips_same_commit_without_cloning(monkeypatch):
-    # State is enough to exercise the incremental branch without requiring a live clone.
     with db.session_scope() as s:
+        scanner = repository_scan._scanner_user(s)
+        report = SourceAnalysisReport(
+            user_id=scanner.id,
+            tool_name="example-tool",
+            report={"securityRisk": {
+                "policy": repository_scan.repository_risk.POLICY_VERSION,
+                "skillPolicy": repository_scan.skill_safety.POLICY_VERSION,
+            }},
+        )
+        s.add(report)
+        s.flush()
         s.add(
             RepositoryAnalysisState(
                 tool_name="example-tool",
                 repository_url="https://github.com/example/tool",
                 commit_sha="abc1234567890123456789012345678901234567",
                 status="analyzed",
-                report_id=1,
+                report_id=report.id,
             )
         )
     monkeypatch.setattr(repository_scan, "repository_head", lambda _url: "abc1234567890123456789012345678901234567")
@@ -155,8 +165,12 @@ def test_scan_tool_records_evolved_skill_discovery_with_sibling_failures(monkeyp
     )
     monkeypatch.setattr(
         repository_scan,
-        "_skill_tracked_paths",
-        lambda *_args: ("skills/lookup/SKILL.md", "skills/lookup/reference.md", "skills/lookup/missing"),
+        "_read_agent_sources",
+        lambda repo: (
+            repository_scan._read_repository_tree(repo),
+            ("skills/lookup/SKILL.md", "skills/lookup/reference.md", "skills/lookup/missing"),
+            0,
+        ),
     )
     monkeypatch.setattr(repository_scan, "_local_git_context", lambda _paths: {})
     monkeypatch.setattr(
@@ -197,6 +211,12 @@ def test_scan_tool_records_evolved_skill_discovery_with_sibling_failures(monkeyp
             "observedFiles": 3,
             "safetyPolicy": repository_scan.skill_safety.POLICY_VERSION,
         }
+        risk = report.report["securityRisk"]
+        assert risk["status"] == "signals_found"
+        assert risk["coverage"]["skillsIncomplete"] == 2
+        assert risk["findings"] == [
+            {"rule": "external_sensitive_transfer", "path": "skills/lookup/reference.md", "line": 1, "source": "skill"}
+        ]
 
     record = {"repository": "https://github.com/example/skill-tool"}
     assert repository_scan.scan_tool("skill-tool", record) == "skipped"
@@ -541,9 +561,32 @@ def test_clone_leaves_filtered_blobs_not_fetched(tmp_path):
     assert by_path["pkg/payload.bin"] not in blobs
     assert by_path["pkg/oversized.py"] not in blobs
 
-    tracked = repository_scan._skill_tracked_paths(checkout, [{"path": "skills/example/SKILL.md"}])
+    _, tracked, _ = repository_scan._read_agent_sources(checkout)
     assert tracked is not None
     assert set(tracked) > set(by_path)
+
+
+def test_agent_inventory_reads_skills_outside_general_source_sample(tmp_path, monkeypatch):
+    repo = tmp_path / "source"
+    repo.mkdir()
+    monkeypatch.setattr(
+        repository_scan, "_git_tree_entries", lambda _repo: [
+            ("100644", "blob", "a", "pkg/main.py"),
+            ("100644", "blob", "b", ".claude/skills/example/SKILL.md"),
+            ("100644", "blob", "c", ".claude/skills/example/references/help.md"),
+            ("120000", "blob", "d", ".claude/skills/hidden/SKILL.md"),
+        ],
+    )
+
+    def blobs(_repo, oids):
+        assert set(oids) == {"b", "c"}
+        return {"b": b"skill", "c": b"reference"}
+
+    monkeypatch.setattr(repository_scan, "_read_blobs", blobs)
+    files, inventory, missed = repository_scan._read_agent_sources(repo)
+    assert [file["content"] for file in files] == ["skill", "reference"]
+    assert ".claude/skills/hidden/SKILL.md" in inventory
+    assert missed == 1
 
 
 def test_read_tree_tops_up_past_rejected_candidates(tmp_path):
