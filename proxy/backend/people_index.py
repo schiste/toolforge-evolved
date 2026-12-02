@@ -1579,6 +1579,26 @@ def _public_identity_clause() -> Any:  # noqa: ANN401 - SQLAlchemy boolean expre
     )
 
 
+def public_profiles_for_wiki_usernames(s: Session, usernames: set[str]) -> dict[str, tuple[str, str]]:
+    """Resolve source-declared Wikimedia usernames to current public profiles in one query."""
+    if not usernames:
+        return {}
+    statement = (
+        select(PersonIdentifier.normalized_value, Person)
+        .join(Person, Person.id == PersonIdentifier.person_id)
+        .where(
+            PersonIdentifier.namespace == NS_WIKI_USERNAME,
+            PersonIdentifier.is_current.is_(True),
+            PersonIdentifier.normalized_value.in_(usernames),
+            _public_identity_clause(),
+        )
+    )
+    return {
+        handle: (person.public_id, "/people/" + canonical_person_slug(person))
+        for handle, person in s.execute(statement)
+    }
+
+
 def public_identity_ids(s: Session, person_ids: set[int] | None = None) -> set[int]:
     """Return identities safe to publish as people, based on current evidence."""
     statement = select(Person.id).where(_public_identity_clause())

@@ -15,7 +15,7 @@ from urllib.parse import quote
 import yaml
 from sqlalchemy import delete, select
 
-from backend import skill_safety
+from backend import people_index, skill_safety
 from backend.models import (
     SkillPublication,
     SkillRelatedTool,
@@ -326,6 +326,28 @@ def read_file(session: Session, uri: str) -> SkillSnapshotFile | None:
     return row if row is not None and row.uri == uri else None
 
 
+def _source_authors(row: SkillSnapshot) -> list[dict[str, str]]:
+    entrypoint = next((resource for resource in row.manifest if resource["uri"] == row.uri), {})
+    attribution = entrypoint.get("_meta", {}).get(NAMESPACE + "attribution", {})
+    raw = (
+        attribution.get("author") or row.frontmatter.get("author") or row.frontmatter.get("metadata", {}).get("author")
+    )
+    owner = re.fullmatch(r"https://github\.com/([a-zA-Z0-9-]+)/[a-zA-Z0-9_.-]+/?", row.repository)
+    authors = []
+    for value in raw if isinstance(raw, list) else [raw]:
+        fields = value if isinstance(value, dict) else {"name": value}
+        name = fields.get("name")
+        wiki = fields.get("wiki_username")
+        name = name.strip() if isinstance(name, str) else ""
+        wiki = wiki.strip() if isinstance(wiki, str) else ""
+        if name or wiki:
+            author = {"display": name or wiki, "name": name, "wiki_username": wiki}
+            if owner and owner[1].casefold() == wiki.casefold():
+                author["github_login"] = owner[1]
+            authors.append(author)
+    return authors
+
+
 def public_artifacts(session: Session, *, tool_names: Collection[str] | None = None) -> list[dict[str, Any]]:
     """Project published manifests and their canonical tool relationships."""
     query = _published(select(SkillSnapshot))
@@ -341,6 +363,14 @@ def public_artifacts(session: Session, *, tool_names: Collection[str] | None = N
     )
     for link in session.scalars(relation_query):
         relations[link.artifact_id].append(link.tool_name)
+    authors_by_id = {row.artifact_id: _source_authors(row) for row in rows}
+    authors = [author for group in authors_by_id.values() for author in group]
+    profiles = people_index.public_profiles_for_wiki_usernames(
+        session, {author["wiki_username"].casefold() for author in authors if author["wiki_username"]}
+    )
+    for author in authors:
+        if profile := profiles.get(author["wiki_username"].casefold()):
+            author["person_id"], author["profile_url"] = profile
     return [
         {
             "name": row.frontmatter["name"],
@@ -348,6 +378,7 @@ def public_artifacts(session: Session, *, tool_names: Collection[str] | None = N
             "tool_names": relations[row.artifact_id],
             "evolved": {
                 "artifact_type": "skill",
+                "authors": authors_by_id[row.artifact_id],
                 "artifact_id": row.artifact_id,
                 "source": {"id": row.repository, "repository": row.repository},
                 "revision": row.revision,

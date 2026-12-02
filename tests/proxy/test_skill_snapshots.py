@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 import publish_skill
-from backend import db, skill_safety, skill_snapshots
+from backend import db, people_index, skill_safety, skill_snapshots
 from backend.models import SkillReviewEvent, SkillSnapshot, SkillSnapshotFile
 
 SOURCE = "https://git.example/group/repo"
@@ -200,3 +200,36 @@ def test_operator_git_source_and_cli(tmp_path, monkeypatch, capsys):
     git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "add symbolic link")
     with pytest.raises(skill_snapshots.BundleError, match="non-regular"):
         publish_skill.read_git_bundle(tmp_path, ROOT, git("rev-parse", "HEAD"), SOURCE)
+
+
+def test_skill_author_projection_preserves_source_spelling_and_links_only_public_wiki_identifiers(database):
+    authors = [
+        {"name": "Andrew Lih", "wiki_username": "Fuzheado"},
+        "Another Author",
+        {"name": "Toolforge Only", "wiki_username": "ShellOnly"},
+        {"name": "No Public Profile", "wiki_username": "PrivateOnly"},
+        {"wiki_username": "WikiOnly"},
+        None,
+    ]
+    candidate = skill_snapshots.build_bundle(
+        "https://github.com/fuzheado/wiki-skills", ROOT, "a" * 40, {"SKILL.md": FRONT}
+    )
+    candidate.snapshot.manifest[0]["_meta"] = {skill_snapshots.NAMESPACE + "attribution": {"author": authors}}
+    assert apply(candidate, candidate.snapshot.digest) == "approved"
+    with db.session_scope() as session:
+        person = people_index.ensure_person(session, wiki_username="Fuzheado", wikimedia_global_user_id="123")
+        people_index.ensure_person(session, toolforge_username="ShellOnly", toolforge_uid_number="324")
+        people_index.ensure_person(session, wiki_username="PrivateOnly")
+        projected = skill_snapshots.public_artifacts(session)[0]["evolved"]["authors"]
+        assert projected[0] == {
+            "display": "Andrew Lih",
+            "name": "Andrew Lih",
+            "wiki_username": "Fuzheado",
+            "github_login": "fuzheado",
+            "person_id": person.public_id,
+            "profile_url": "/people/" + people_index.canonical_person_slug(person),
+        }
+        assert [author["display"] for author in projected[1:]] == [
+            "Another Author", "Toolforge Only", "No Public Profile", "WikiOnly"
+        ]
+        assert all("person_id" not in author and "github_login" not in author for author in projected[1:])
