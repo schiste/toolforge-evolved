@@ -111,6 +111,7 @@ trap cleanup_release_stage EXIT
 run_with_tool_env() {
 	_step="$1"
 	_command="$2"
+	_mem="${3:-}"
 	_out="$HOME/${_step}-deploy.out"
 	_err="$HOME/${_step}-deploy.err"
 	_started="$(date +%s.%N)"
@@ -121,10 +122,14 @@ run_with_tool_env() {
 	# outright instead of being asked to stop, and a migration is the worst
 	# possible thing to cut off mid-statement. Callers pass a script path and
 	# flags only, so there is nothing here that still needs a shell.
-	if toolforge jobs run --wait 900 --image python3.13 --filelog \
+	set -- --wait 900 --image python3.13 --filelog \
 		-o "$_out" -e "$_err" \
 		--command "exec $VENV_PY $_command" \
-		"${_step}-deploy"; then
+		"${_step}-deploy"
+	if [ -n "$_mem" ]; then
+		set -- --mem "$_mem" "$@"
+	fi
+	if toolforge jobs run "$@"; then
 		cat "$_out" 2>/dev/null || true
 		cat "$_err" 2>/dev/null >&2 || true
 		_finished="$(date +%s.%N)"
@@ -158,7 +163,8 @@ if [ -x "$VENV_PY" ]; then
 	# touched nothing real. --require-configured-db makes that fail loudly.
 	echo "Running data migrations ..."
 	failure_phase="migrate"
-	run_with_tool_env migrate "$REPO_DIR/proxy/migrate.py --require-configured-db"
+	# Give the populated production migration headroom above Toolforge's 512Mi default.
+	run_with_tool_env migrate "$REPO_DIR/proxy/migrate.py --require-configured-db" 1Gi
 	echo "Publishing the reviewed Toolhub Discovery skill ..."
 	failure_phase="skill-publish"
 	skill_digest="db5bd6e87da7f17391066f4074ce21ce1f19f278579b19dca4b9ada5ba040e68"
