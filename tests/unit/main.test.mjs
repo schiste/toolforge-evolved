@@ -58,20 +58,26 @@ vi.mock("../../public_html/lib/core/routing.js", async (o) => ({
 	normalizeLegacyHashRoute: vi.fn()
 }));
 vi.mock("../../public_html/lib/molecules/favbtn.js", async (o) => ({ ...(await o()), syncFavButtons: vi.fn() }));
-vi.mock("../../public_html/lib/organisms/account.js", async (o) => ({
-	...(await o()),
-	closeAcctMenu: vi.fn(),
-	renderAccount: vi.fn(),
-	syncSubmitButton: vi.fn(),
-	toggleAcctMenu: vi.fn()
-}));
-vi.mock("../../public_html/lib/organisms/langpicker.js", async (o) => ({
-	...(await o()),
-	closeLangMenu: vi.fn(),
-	renderLangPicker: vi.fn(),
-	showLangNote: vi.fn(),
-	toggleLangMenu: vi.fn()
-}));
+vi.mock("../../public_html/lib/organisms/account.js", async (o) => {
+	const actual = await o();
+	return {
+		...actual,
+		closeAcctMenu: vi.fn(actual.closeAcctMenu),
+		renderAccount: vi.fn(),
+		syncSubmitButton: vi.fn(),
+		toggleAcctMenu: vi.fn(actual.toggleAcctMenu)
+	};
+});
+vi.mock("../../public_html/lib/organisms/langpicker.js", async (o) => {
+	const actual = await o();
+	return {
+		...actual,
+		closeLangMenu: vi.fn(actual.closeLangMenu),
+		renderLangPicker: vi.fn(),
+		showLangNote: vi.fn(),
+		toggleLangMenu: vi.fn(actual.toggleLangMenu)
+	};
+});
 vi.mock("../../public_html/lib/organisms/quickview.js", async (o) => ({
 	...(await o()),
 	closeQuickView: vi.fn(),
@@ -105,14 +111,16 @@ const SHELL = `
 		<ul id="command-list" role="listbox"></ul>
 	</div>
 	<header id="account">
-		<button id="acct-btn">Account</button>
-		<div id="acct-menu">
+		<button id="acct-btn" aria-expanded="false" aria-controls="acct-menu">Account</button>
+		<div id="acct-menu" aria-labelledby="acct-btn" hidden>
 			<a href="/help">Help</a>
 		</div>
 	</header>
 	<nav id="langpicker">
-		<button id="lang-btn">Language</button>
-		<button data-lang data-lang-name="Français">FR</button>
+		<button id="lang-btn" aria-expanded="false" aria-controls="lang-menu">Language</button>
+		<div id="lang-menu" aria-labelledby="lang-btn" hidden>
+			<button class="lang__opt" data-lang data-lang-name="Français">FR</button>
+		</div>
 	</nav>
 	<main id="view">
 		<button data-fav="tool-a">fav</button>
@@ -553,6 +561,21 @@ test("Escape closes the modal and menus; any other key feeds the focus trap", as
 	await settleDynamicImports();
 	assert.equal(quickview.qvTrap.mock.calls.length, 1);
 	assert.equal(quickview.closeQuickView.mock.calls.length, 0);
+});
+
+test.each([
+	["account", "#acct-btn", "#acct-menu"],
+	["language", "#lang-btn", "#lang-menu"]
+])("Escape returns focus to the %s trigger after closing its menu", (_name, triggerSelector, menuSelector) => {
+	const trigger = $(triggerSelector);
+	const menu = $(menuSelector);
+	click(trigger);
+	const item = menu.querySelector("a, button");
+	assert.ok(document.activeElement === item, "opening the menu focuses its first item");
+	keydown(item, "Escape");
+	assert.ok(menu.hidden);
+	assert.equal(trigger.getAttribute("aria-expanded"), "false");
+	assert.ok(document.activeElement === trigger, "closing with Escape returns focus to the trigger");
 });
 
 test("refresh renders preserve transient UI while real navigation closes it", async () => {

@@ -459,9 +459,12 @@ document.addEventListener("toolhub:navigation-start", () => {
 });
 document.addEventListener("keydown", (e) => {
 	if (e.key === "Escape") {
+		const focusedMenu = document.activeElement?.closest("#acct-menu:not([hidden]), #lang-menu:not([hidden])");
+		const menuTrigger = focusedMenu && $(`[aria-controls="${focusedMenu.id}"]`);
 		closeQuickViewIfLoaded();
 		closeAcctMenu();
 		closeLangMenu();
+		menuTrigger?.focus();
 	} else {
 		trapQuickViewIfLoaded(e);
 	}
