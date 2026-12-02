@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import mimetypes
 import re
 from dataclasses import dataclass
@@ -12,10 +11,9 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-import yaml
 from sqlalchemy import delete, select
 
-from backend import skill_safety
+from backend import skill_frontmatter, skill_safety
 from backend.models import (
     SkillPublication,
     SkillRelatedTool,
@@ -37,8 +35,6 @@ MAX_NAME = 64
 MAX_COMPATIBILITY = 500
 MAX_REVIEWER = 255
 MAX_DESCRIPTION = 1024
-MAX_HEADER_BYTES = 64 * 1024
-MAX_YAML_DEPTH = 24
 
 
 def _hash(value: str) -> str:
@@ -53,56 +49,13 @@ def _fail(reason: str) -> None:
     raise BundleError(reason)
 
 
-def _yaml_values(loader: yaml.SafeLoader, node: yaml.MappingNode) -> dict:
-    pairs = loader.construct_pairs(node, deep=True)
-    if any(not isinstance(key, str) for key, _value in pairs) or len(dict(pairs)) != len(pairs):
-        _fail("YAML keys must be unique strings")
-    return dict(pairs)
-
-
-class _FrontmatterLoader(yaml.SafeLoader):
-    """A safe YAML mapping with unambiguous JSON-compatible keys."""
-
-
-_FrontmatterLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _yaml_values)
-
-
-def _parse_frontmatter(body: bytes) -> dict:
-    try:
-        # Split only the header, so an ordinary Markdown rule in the body is harmless.
-        lines = body.decode("utf-8").splitlines()
-        if not lines or lines[0] != "---":
-            _fail("SKILL.md must start with YAML frontmatter")
-        end = lines.index("---", 1)
-        header = "\n".join(lines[1:end])
-        if len(header.encode()) > MAX_HEADER_BYTES:
-            _fail("frontmatter exceeds size limit")
-        depth = 0
-        for event in yaml.parse(header, Loader=yaml.SafeLoader):
-            if getattr(event, "anchor", None):
-                _fail("YAML anchors and aliases are not supported")
-            if isinstance(event, yaml.events.CollectionStartEvent):
-                depth += 1
-            if isinstance(event, yaml.events.CollectionEndEvent):
-                depth -= 1
-            if depth > MAX_YAML_DEPTH:
-                _fail("frontmatter exceeds depth limit")
-        metadata = yaml.load(header, Loader=_FrontmatterLoader)  # noqa: S506 - subclasses SafeLoader
-        json.dumps(metadata, allow_nan=False)
-    except (ValueError, TypeError, yaml.YAMLError) as exc:
-        msg = "SKILL.md has invalid YAML frontmatter"
-        raise BundleError(msg) from exc
-    return metadata
-
-
 def _frontmatter(body: bytes, name: str) -> dict:
-    metadata = _parse_frontmatter(body)
-    if (
-        not isinstance(metadata, dict)
-        or metadata.get("name") != name
-        or len(name) > MAX_NAME
-        or not _NAME.fullmatch(name)
-    ):
+    try:
+        metadata = skill_frontmatter.parse(body.decode("utf-8"))
+    except (UnicodeDecodeError, skill_frontmatter.FrontmatterError) as exc:
+        msg = str(exc) if isinstance(exc, skill_frontmatter.FrontmatterError) else "SKILL.md must be UTF-8"
+        raise BundleError(msg) from exc
+    if metadata.get("name") != name or len(name) > MAX_NAME or not _NAME.fullmatch(name):
         _fail("skill directory and valid frontmatter name must agree")
     description = metadata.get("description")
     if not isinstance(description, str) or not description.strip() or len(description) > MAX_DESCRIPTION:

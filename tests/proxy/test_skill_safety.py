@@ -26,6 +26,7 @@ def test_review_binds_the_canonical_content_manifest():
     assert _review(files) == {
         "status": "clear",
         "policy": skill_safety.POLICY_VERSION,
+        "coverage_complete": True,
         "content_sha256": digest,
         "findings": [],
     }

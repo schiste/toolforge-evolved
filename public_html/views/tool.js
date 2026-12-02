@@ -198,6 +198,31 @@ function repositoryUpdatedSignal(evolvedSummary) {
 	);
 }
 
+/** @param {Tool["securityRisk"]} risk */
+function repositoryRisk(risk) {
+	if (!risk || !["signals_found", "no_signals_in_sample"].includes(risk.status)) return "";
+	const findings = Array.isArray(risk.findings) ? risk.findings : [];
+	const coverage = risk.coverage;
+	const label =
+		risk.status === "signals_found"
+			? t("tool.riskSignals", "Potential security risks found")
+			: t("tool.riskNoSignals", "No security signals in the source sample");
+	return `<details class="toolpage__prov">
+		<summary><strong>${esc(label)}</strong></summary>
+		<p>${esc(t("tool.riskCoverage", "Static screening of $1 files at revision $2. Findings require review and coverage is limited.", coverage?.sourceFilesSampled ?? 0, String(risk.revision || "").slice(0, 12)))}</p>
+		${
+			findings.length > 0
+				? `<ul>${findings
+						.map(
+							(item) => `<li>${esc(String(item.rule || "").replaceAll("_", " "))}
+			<code>${esc(String(item.path || ""))}${item.line ? `:${esc(String(item.line))}` : ""}</code></li>`
+						)
+						.join("")}</ul>`
+				: ""
+		}
+	</details>`;
+}
+
 /** @param {string} name */
 function viewToolNotFound(name) {
 	const rawName = String(name ?? "");
@@ -1242,6 +1267,7 @@ export async function viewTool(name) {
 
 		<div class="toolpage__grid">
 			<div class="toolpage__main">
+				${repositoryRisk(tool.securityRisk)}
 				<div class="prose"${textAttrs(tool.description, tool.descriptionLanguage)}>${description ? description + mark("description") : `<em>${t("tool.noDescription", "No description provided.")}</em>`}</div>
 				<div class="tcard__tags toolpage__tags">${tags}</div>
 

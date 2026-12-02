@@ -135,6 +135,19 @@ OPENAPI = {
             "Tool": {
                 "type": "object",
                 "properties": {
+                    "security_risk": {
+                        "type": "object",
+                        "description": "Advisory screening of the sampled revision. Detail includes findings.",
+                        "properties": {
+                            "status": {"type": "string", "enum": ["signals_found", "no_signals_in_sample"]},
+                            "revision": {"type": "string"},
+                            "policy": {"type": "string"},
+                            "skillPolicy": {"type": "string"},
+                            "findingCount": {"type": "integer"},
+                            "coverage": {"type": "object"},
+                            "findings": {"type": "array", "items": {"type": "object"}},
+                        },
+                    },
                     "related_artifacts": {
                         "type": "array",
                         "items": ARTIFACT,

@@ -24,7 +24,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse, urlunparse
 
@@ -40,6 +40,7 @@ from backend import (
     job_runner,
     job_runs,
     outbound,
+    repository_risk,
     skill_discovery,
     skill_safety,
     source_authorship,
@@ -313,17 +314,52 @@ def _tree_entries(repo: Path) -> list[tuple[str, str]]:
     return sorted(entries, key=lambda entry: entry[1])
 
 
-def _skill_tracked_paths(repo: Path, files: list[dict[str, str]]) -> tuple[str, ...] | None:
-    """Get the full path inventory when source analysis observed a skill."""
-    if not any(file["path"].endswith("/SKILL.md") for file in files):
-        return None
-    try:
-        paths = tuple(path for _mode, _kind, _oid, path in _git_tree_entries(repo))
-    except (RepositoryScanError, OSError):
-        return None
+def _verified_paths(paths: tuple[str, ...]) -> tuple[str, ...] | None:
     # Git filenames need not be UTF-8. A listing decoded with replacement
     # cannot prove an exact inventory from the sampled filenames.
     return None if any("\N{REPLACEMENT CHARACTER}" in path for path in paths) else paths
+
+
+def _read_agent_sources(repo: Path) -> tuple[list[dict[str, str]], tuple[str, ...] | None, int]:
+    """Reserve an independent read budget for agent instructions and skill bundles."""
+    entries = _git_tree_entries(repo)
+    roots = {
+        PurePosixPath(path).parent
+        for _, _, _, path in entries
+        if PurePosixPath(path).name == "SKILL.md" and "/" in path
+    }
+    candidates = []
+    for mode, kind, oid, path in entries:
+        relative = PurePosixPath(path)
+        if kind != "blob" or mode not in REGULAR_FILE_MODES:
+            continue
+        instruction = repository_risk.is_instruction_path(relative)
+        if instruction or roots.intersection(relative.parents):
+            candidates.append((not instruction, path, oid))
+    candidates.sort()
+    files = []
+    total = 0
+    # Bound Git reads as well as accepted text, including when a blob is
+    # unavailable, too large, or binary. Full inventory still records omissions.
+    batch_size = 16
+    for start in range(0, min(len(candidates), skill_safety.MAX_REVIEW_FILES), batch_size):
+        batch = candidates[start : min(start + batch_size, skill_safety.MAX_REVIEW_FILES)]
+        blobs = _read_blobs(repo, [oid for _, _, oid in batch])
+        for _, path, oid in batch:
+            raw = blobs.get(oid)
+            if raw is None or len(raw) > skill_safety.MAX_REVIEW_FILE_BYTES:
+                continue
+            if total + len(raw) > skill_safety.MAX_REVIEW_BYTES:
+                continue
+            try:
+                content = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            total += len(raw)
+            files.append({"path": path, "content": content})
+    paths = _verified_paths(tuple(path for _, _, _, path in entries))
+    observed_roots = sum(file["path"].endswith("/SKILL.md") for file in files)
+    return files, paths, len(roots) - observed_roots
 
 
 def _read_blobs(repo: Path, oids: list[str]) -> dict[str, bytes]:
@@ -439,6 +475,8 @@ class _Source:
     #: it declares, and re-deriving them there would mean reading the page twice.
     gadget_declaration: wiki_sources.GadgetDeclaration | None = None
     skill_tracked_paths: tuple[str, ...] | None = None
+    agent_files: list[dict[str, str]] | None = None
+    unobserved_skills: int = 0
 
 
 def _wiki_query(session: requests.Session, url: str) -> Any:  # noqa: ANN401 - one decoded API payload
@@ -661,12 +699,18 @@ def _acquire_clone(url: str) -> _Source:
         checkout = Path(workspace) / "checkout"
         head = clone_repository(git_target(url), checkout)
         files = _read_repository_tree(checkout)
+        try:
+            agent_files, tracked_paths, unobserved_skills = _read_agent_sources(checkout)
+        except RepositoryScanError:
+            agent_files, tracked_paths, unobserved_skills = files, None, 0
         return _Source(
             head=head,
             files=files,
             context=_local_git_context([checkout]),
             authorship=_clone_authorship(checkout),
-            skill_tracked_paths=_skill_tracked_paths(checkout, files),
+            skill_tracked_paths=tracked_paths,
+            agent_files=agent_files,
+            unobserved_skills=unobserved_skills,
         )
 
 
@@ -982,16 +1026,10 @@ def _decide(tool_name: str, url: str, head: str, *, force: bool) -> tuple[str, s
         state = _state(s, tool_name)
         decided_head = _current_head(state, url)
         if not force and decided_head and state.report_id is not None:
-            discovery = s.scalar(
-                select(SourceAnalysisReport.report["evolvedSkillsDiscovery"]).where(
-                    SourceAnalysisReport.id == state.report_id
-                )
+            risk = s.scalar(
+                select(SourceAnalysisReport.report["securityRisk"]).where(SourceAnalysisReport.id == state.report_id)
             )
-            if (
-                isinstance(discovery, dict)
-                and discovery.get("discovered")
-                and discovery.get("safetyPolicy") != skill_safety.POLICY_VERSION
-            ):
+            if not repository_risk.is_current(risk):
                 decided_head = ""
         if not force and head and head == decided_head:
             state.checked_at = utcnow()
@@ -1005,6 +1043,33 @@ def _decide(tool_name: str, url: str, head: str, *, force: bool) -> tuple[str, s
         # operator to break that; a continuous one would spin on it.
         state.checked_at = utcnow()
     return "", decided_head
+
+
+def _add_agent_analysis(report: dict[str, Any], acquired: _Source, source: dict[str, Any], *, tool_name: str) -> None:
+    agent_files = acquired.files if acquired.agent_files is None else acquired.agent_files
+    discovered = skill_discovery.discover_catalog(
+        agent_files,
+        source,
+        run_id=f"{tool_name}:{acquired.head}",
+        commit=acquired.head,
+        tracked_paths=acquired.skill_tracked_paths,
+    )
+    report["evolvedSkills"] = discovered.catalog
+    report["evolvedSkillsDiscovery"] = {
+        "discovered": discovered.discovered,
+        "failed": discovered.failed,
+        "observedFiles": discovered.observed_files,
+        "safetyPolicy": skill_safety.POLICY_VERSION,
+    }
+    sampled = {file["path"]: file for file in acquired.files}
+    sampled.update((file["path"], file) for file in agent_files)
+    report["securityRisk"] = repository_risk.analyze(
+        list(sampled.values()),
+        discovered.catalog,
+        revision=acquired.head,
+        unobserved_skills=acquired.unobserved_skills,
+        inventory_verified=acquired.skill_tracked_paths is not None,
+    )
 
 
 def scan_tool(tool_name: str, record: dict[str, Any], *, force: bool = False) -> str:
@@ -1036,14 +1101,18 @@ def scan_tool(tool_name: str, record: dict[str, Any], *, force: bool = False) ->
         if not force and analyzed_head and acquired.head == analyzed_head:
             return "skipped"
         head = acquired.head
-        if not acquired.files:
+        analysis_files = (
+            acquired.files
+            or [file for file in acquired.agent_files or [] if is_supported_source_path(file["path"])][:1]
+        )
+        if not analysis_files:
             # analyze_source_files rejects an empty list, which is right for a
             # caller that lost its files and wrong as a description of a
             # repository that never had any. Answer it here instead.
             _save_no_source(tool_name, url, provider, head)
             return NO_SOURCE
         report = analyze_source_files(
-            acquired.files,
+            analysis_files,
             tool_name=tool_name,
             source_label=url,
             wiki_page=acquired.wiki_page,
@@ -1052,20 +1121,7 @@ def scan_tool(tool_name: str, record: dict[str, Any], *, force: bool = False) ->
                 acquired.context, url=url, provider=provider, commit_sha=head, record=record
             ),
         )
-        discovered_skills = skill_discovery.discover_catalog(
-            acquired.files,
-            _skill_source(record, url, provider, head),
-            run_id=f"{tool_name}:{head}",
-            commit=head,
-            tracked_paths=acquired.skill_tracked_paths,
-        )
-        report["evolvedSkills"] = discovered_skills.catalog
-        report["evolvedSkillsDiscovery"] = {
-            "discovered": discovered_skills.discovered,
-            "failed": discovered_skills.failed,
-            "observedFiles": discovered_skills.observed_files,
-            "safetyPolicy": skill_safety.POLICY_VERSION,
-        }
+        _add_agent_analysis(report, acquired, _skill_source(record, url, provider, head), tool_name=tool_name)
         _report_unknown_rights(tool_name, report)
         authorship = _merge_authorship(report, acquired.authorship)
         with db.session_scope() as s:

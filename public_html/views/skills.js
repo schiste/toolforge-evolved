@@ -39,6 +39,16 @@ async function viewSkill(id, q) {
 		.map((name) => `<li><a href="${esc(toolHref(name))}">${esc(name)}</a></li>`)
 		.join("");
 	const { license, compatibility } = snapshot.skill.frontmatter;
+	const entry = snapshot.skill.resources.find((resource) => resource.uri === snapshot.mcp.resource_uri);
+	const attribution = entry?._meta?.["org.toolforge.toolhub-evolved/attribution"];
+	const entryUrl = safeHttpUrl(attribution?.source);
+	const licenseUrl = safeHttpUrl(attribution?.licenseUrl);
+	const authors = Array.isArray(attribution?.author)
+		? attribution.author
+				.map((author) => author?.name)
+				.filter(Boolean)
+				.join(", ")
+		: "";
 	return {
 		title: skill.name,
 		html: `<div class="container page">
@@ -46,10 +56,12 @@ async function viewSkill(id, q) {
 			<p dir="auto">${esc(skill.description)}</p>
 			<div class="panel"><dl>
 				<dt>${t("skills.source", "Source repository")}</dt><dd>${sourceUrl ? `<a href="${esc(sourceUrl)}">${esc(sourceUrl)}</a>` : esc(snapshot.source.id)}</dd>
+				${authors ? `<dt>${t("toolCard.authors", "Authors")}</dt><dd dir="auto">${esc(authors)}</dd>` : ""}
+				${entryUrl ? `<dt>${t("tool.skillEntrypoint", "Entrypoint")}</dt><dd><a href="${entryUrl}">${esc(snapshot.skill.entrypoint)}</a></dd>` : ""}
 				<dt>${t("tool.skillRoot", "Skill root")}</dt><dd><code>${esc(snapshot.skill.root)}</code></dd>
 				<dt>${t("skills.revision", "Source revision")}</dt><dd><code>${esc(snapshot.revision)}</code></dd>
 				<dt>${t("skills.digest", "Snapshot SHA-256")}</dt><dd><code>${esc(snapshot.content_sha256)}</code></dd>
-				${license ? `<dt>${t("skills.license", "License")}</dt><dd>${esc(String(license))}</dd>` : ""}
+				${license ? `<dt>${t("skills.license", "License")}</dt><dd>${licenseUrl ? `<a href="${licenseUrl}">${esc(String(license))}</a>` : esc(String(license))}</dd>` : ""}
 				${compatibility ? `<dt>${t("skills.compatibility", "Compatibility")}</dt><dd>${esc(String(compatibility))}</dd>` : ""}
 				<dt>${t("tool.skillReviewStatus", "Review status")}</dt><dd>${t("skills.approved", "Approved")}</dd>
 				<dt>${t("skills.mcpResource", "MCP resource")}</dt><dd><code>${esc(snapshot.mcp.resource_uri)}</code></dd>

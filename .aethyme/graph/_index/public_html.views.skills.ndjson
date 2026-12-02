@@ -1,4 +1,5 @@
 {"module":"public_html.views.skills","symbol":"ARTIFACTS_PATH","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:cjq56ocbl7ch5mfv7ug7jwlnlq","file":"public_html/views/skills.js"}
+{"module":"public_html.views.skills","symbol":"Array.isArray","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dqzchwf7njh2lnw6jdad26qqhe","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"Error","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qmp6ugnfxrsytboxjykkgjjyqe","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"Math.max","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:scjhhgs7v5wminv7mszfs7kqhq","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"Math.min","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:czhum6euxujmj72y7gtv5lkfvm","file":"public_html/views/skills.js"}
@@ -9,6 +10,7 @@
 {"module":"public_html.views.skills","symbol":"URLSearchParams","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cs24k2uvdxbwox7ytsbgxk4kye","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"URLSearchParams","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lmtltbbkhryzz23mo4hgfvgjqu","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"artifactCard","kind":"function","node_id":"function:schiste/toolhub-evolved:ul5mctqszpka2x7mkeaqftyte4","file":"public_html/views/skills.js"}
+{"module":"public_html.views.skills","symbol":"attribution.author.map","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pjgut2z3mc4kdysmip4i4b5e7a","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"backendGetJson","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7gi7ulpf73gnql5hy3vrfvdfyq","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"backendGetJson","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jqhlyackhcvpufgqnak6c4k4t4","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"backendGetJson","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qnk64sxhjsrazmspv4py27pi3q","file":"public_html/views/skills.js"}
@@ -30,6 +32,7 @@
 {"module":"public_html.views.skills","symbol":"skillsCatalogHref","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pm2mcszi4o3lw6s733jdbj2fyi","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"skillsCatalogHref","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ptphr7je43lpv6i7eehngkalta","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"skillsCatalogHref","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vtgrmtpqilni764lo2fehfuk2e","file":"public_html/views/skills.js"}
+{"module":"public_html.views.skills","symbol":"snapshot.skill.resources.find","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:iom46bp4ud6psqca3uhwvxdvkq","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"snapshot.skill.resources.map","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nmgyu2pkimd3fdhxn4vywopbr4","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:475wopvndyynled3js7ejdib54","file":"public_html/views/skills.js"}
 {"module":"public_html.views.skills","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:56gbnheisbvh5uf2ciuafhedlm","file":"public_html/views/skills.js"}

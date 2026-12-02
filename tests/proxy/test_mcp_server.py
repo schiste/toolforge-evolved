@@ -626,3 +626,20 @@ def test_prompts_list_and_get(client):
     assert _rpc(client, "prompts/get", {"name": "missing"}).get_json()["error"]["code"] == -32602
     no_arg = _rpc(client, "prompts/get", {"name": "prior-art-review"}).get_json()
     assert no_arg["error"]["code"] == -32602
+
+
+def test_tool_search_and_sparse_detail_expose_the_reviewed_risk(client, monkeypatch):
+    from backend import canonical_tools, catalog_read
+
+    risk = {"status": "signals_found", "findingCount": 1}
+    with db.session_scope() as session:
+        _seed(session)
+    monkeypatch.setattr(
+        catalog_read, "search_payload", lambda _: {"results": [{"name": "cite-checker", "security_risk": risk}]}
+    )
+    search = _call_tool(client, "search_tools", {"query": "citations"})["result"]["structuredContent"]
+    assert search["tools"][0]["security_risk"] == risk
+    monkeypatch.setattr(canonical_tools, "tools_by_name", lambda _: {"cite-checker": {"record": None}})
+    monkeypatch.setattr(catalog_read, "security_risk_for_tool", lambda _: risk)
+    detail = _call_tool(client, "get_tool", {"name": "cite-checker"})["result"]["structuredContent"]
+    assert detail == {"record": None, "security_risk": risk}

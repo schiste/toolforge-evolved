@@ -653,6 +653,29 @@ test("viewTool links approved skill relationships to their catalog details", asy
 	assert.equal(link.getAttribute("href"), "/search?artifact_type=skill&artifact_id=skill%3Aexample%2Ffind-tools");
 });
 
+test("viewTool labels repository risk and treats finding paths as text", async () => {
+	h.getTool.mockResolvedValue(
+		toolFixture("example", {
+			securityRisk: {
+				status: "signals_found",
+				revision: "abcdef1234567890",
+				coverage: { sourceFilesSampled: 3 },
+				findings: [{ rule: "prompt_instruction_override", path: "<em>/AGENTS.md", line: 12 }]
+			}
+		})
+	);
+	const result = await tool.viewTool("example");
+	document.body.innerHTML = result.html;
+	const summary = [...document.querySelectorAll("summary")].find((item) =>
+		item.textContent.includes("Potential security risks found")
+	);
+	assert.ok(summary);
+	const details = summary.parentElement;
+	assert.ok(details.textContent.includes("3 files at revision abcdef123456"));
+	assert.equal(details.querySelector("code").textContent, "<em>/AGENTS.md:12");
+	assert.equal(details.querySelector("em"), null);
+});
+
 test("viewTool renders per-field lang attributes from Toolhub language metadata", async () => {
 	h.nearestNeighbors.mockReturnValue([
 		{ tool: toolFixture("rel-fr", { title: "Voisin", titleLanguage: "fr" }), shared: [] }

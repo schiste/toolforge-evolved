@@ -108,7 +108,18 @@ interface CatalogSkillArtifact {
 			root: string;
 			entrypoint: string;
 			frontmatter: Record<string, unknown>;
-			resources: Array<{ uri: string; size: number; digest: string }>;
+			resources: Array<{
+				uri: string;
+				size: number;
+				digest: string;
+				_meta?: {
+					"org.toolforge.toolhub-evolved/attribution"?: {
+						author?: Array<{ name: string }>;
+						source?: string;
+						licenseUrl?: string;
+					};
+				};
+			}>;
 		};
 		mcp: { resource_uri: string; ready: boolean };
 	};
@@ -177,6 +188,12 @@ interface Tool {
 	catalogMetadata: Record<string, unknown>;
 	skillMetadata: Record<string, unknown> | Array<Record<string, unknown>> | null;
 	relatedArtifacts?: CatalogSkillArtifact[];
+	securityRisk?: {
+		status: "signals_found" | "no_signals_in_sample";
+		revision: string;
+		coverage?: { sourceFilesSampled: number };
+		findings?: { rule: string; path: string; line: number | null }[];
+	};
 	evolvedMetadata: Record<string, unknown> | null;
 	catalogProjection?: Record<string, any> | null;
 	cachedIconUrl?: string | null;
