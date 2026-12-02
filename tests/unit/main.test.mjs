@@ -463,6 +463,14 @@ test("#view: clicking a card body opens the quick view", async () => {
 	assert.deepEqual(quickview.openQuickView.mock.calls[0], ["tool-x"]);
 });
 
+test("#view: navigation cancels a quick view queued by a card click", async () => {
+	vi.clearAllMocks();
+	click($("#view .tcard__inner"));
+	window.dispatchEvent(new window.Event("toolhub:navigate"));
+	await settleDynamicImports();
+	assert.equal(quickview.openQuickView.mock.calls.length, 0);
+});
+
 test("#view: clicking bare non-interactive content does nothing", () => {
 	vi.clearAllMocks();
 	click($("#view .bare"));
