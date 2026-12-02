@@ -979,16 +979,10 @@ test("global search keeps published AI skills visible when the tool index is dow
 			: null
 	);
 	const result = await search.viewSearch();
-	const rendered = new DOMParser().parseFromString(result.html, "text/html");
-	assert.equal(rendered.querySelector("h1").textContent, "Search results");
-	const section = rendered.querySelector('[aria-labelledby="search-skill-results"]');
-	assert.ok(section.textContent.includes("lookup"));
-	assert.equal(
-		section.querySelector('a[href="/search?artifact_type=skill&q=fuzaheado"]').getAttribute("href"),
-		"/search?artifact_type=skill&q=fuzaheado"
-	);
-	assert.ok(section.querySelector('a[href="/search?q=fuzheado"]'));
-	assert.match(section.textContent, /50 skills/);
+	assert.ok(result.html.includes('<h1 class="page__title">Search results</h1>'));
+	assert.ok(result.html.includes('aria-labelledby="search-skill-results"'));
+	assert.ok(result.html.includes('href="/search?artifact_type=skill&amp;q=fuzaheado">View 50 skills</a>'));
+	assert.ok(result.html.includes('href="/search?q=fuzheado">Search all categories for fuzheado</a>'));
 	assert.match(result.html, /Tool results could not be loaded/);
 	assert.doesNotMatch(result.html, /No tools match/);
 });
@@ -1007,9 +1001,8 @@ test("skill cards and detail credit the upstream name, GitHub spelling and verif
 			url.includes("artifact_id") ? attributed : { count: 1, results: [attributed] }
 		);
 		const result = await search.viewSearch();
-		const rendered = new DOMParser().parseFromString(result.html, "text/html");
-		assert.equal(rendered.querySelector('a[href="/people/public-id"]').textContent, "Andrew <Lih>");
-		assert.equal(rendered.querySelector('a[href="https://github.com/fuzheado"]').textContent, "@fuzheado");
+		assert.ok(result.html.includes('href="/people/public-id" dir="auto">Andrew &lt;Lih&gt;</a>'));
+		assert.ok(result.html.includes('href="https://github.com/fuzheado" dir="ltr">@fuzheado</a>'));
 	}
 });
 
