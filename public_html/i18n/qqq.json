@@ -1232,6 +1232,7 @@
 	"savemenu.untitledList": "Message shown in the savemenu interface for untitled list.",
 	"search.active": "Label for the search Status filter that includes tools no maintainer has flagged and the census has not recorded as archived. Ticked by default. Toolinfo has no \"active\" flag: this is the complement of {{msg-mw|search.deprecated}}, {{msg-mw|search.experimental}} and {{msg-mw|search.archived}}, so clearing it leaves only tools carrying one of those.",
 	"search.archived": "Label for the search Status filter that includes tools the user-script census recorded as archived, meaning nobody but the author is known to load them. Cleared by default. Not the same as {{msg-mw|search.deprecated}}, which is a maintainer's own declaration.",
+	"search.authorSuggestion": "Message shown in the search interface for author suggestion.\n\nParameters:\n* $1 - Value substituted for $1 in the source message “Search all categories for $1”.",
 	"search.browseAiSkills": "Message shown in the search interface for browse ai skills.",
 	"search.browseTools": "Message shown in the search interface for browse tools.",
 	"search.cachedCanonicalData": "Message shown in the search interface for cached canonical data.",

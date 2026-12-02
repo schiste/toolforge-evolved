@@ -44,7 +44,7 @@ function artifactCard(skill, q) {
 /** @param {URLSearchParams} query */
 async function searchSkills(query) {
 	const data =
-		/** @type {{ count: number, next: string | null, previous: string | null, results: CatalogSkillArtifact[] } | null} */ (
+		/** @type {{ count: number, suggested_author?: string | null, next: string | null, previous: string | null, results: CatalogSkillArtifact[] } | null} */ (
 			await backendGetJson(`${ARTIFACTS_PATH}?${query}`)
 		);
 	return data &&
@@ -62,11 +62,15 @@ export async function searchSkillsPreview(q) {
 	const count = data?.count
 		? t("search.viewSkillResults", "View $1 {{PLURAL:$2|skill|skills}}", fmt(data.count), data.count)
 		: "";
+	const suggested = data?.suggested_author;
+	const correction = suggested
+		? `<p><a href="/search?${esc(new URLSearchParams({ q: suggested }).toString())}">${esc(t("search.authorSuggestion", "Search all categories for $1", suggested))}</a></p>`
+		: "";
 	const results =
 		data && data.results.length > 0
 			? `<ul class="card-grid grid-tools" role="list">${data.results.map((skill) => artifactCard(skill, q)).join("")}</ul>`
 			: `<p class="empty">${data ? t("skills.noMatches", "No skills match this search.") : t("skills.catalogUnavailable", "Could not load the skills catalog.")}</p>`;
-	return `<section aria-labelledby="search-skill-results"><h2 id="search-skill-results">${title}</h2>${results}${count ? `<p><a href="${esc(skillsCatalogHref({ q }))}">${esc(count)}</a></p>` : ""}</section>`;
+	return `<section aria-labelledby="search-skill-results"><h2 id="search-skill-results">${title}</h2>${correction}${results}${count ? `<p><a href="${esc(skillsCatalogHref({ q }))}">${esc(count)}</a></p>` : ""}</section>`;
 }
 
 /** @param {string} id @param {string} q */

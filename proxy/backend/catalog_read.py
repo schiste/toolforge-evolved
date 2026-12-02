@@ -30,6 +30,7 @@ MAX_PAGE_NUMBER = paging.MAX_PAGE_NUMBER
 DEFAULT_PAGE_SIZE = 20
 FACET_FIELDS = catalog_facets.FACET_FIELDS
 MIN_FUZZY_TERM_LENGTH = 5
+FUZZY_IDENTITY_RANK = 3
 ARTIFACTS_PATH = "/v1/catalog/artifacts/"
 
 
@@ -298,8 +299,21 @@ def _artifact_rank(artifact: dict[str, Any], terms: list[str]) -> int | None:
         len(term) >= MIN_FUZZY_TERM_LENGTH and any(_within_one_edit(term, token) for token in tokens)
         for term in missing
     ):
-        return 3
+        return FUZZY_IDENTITY_RANK
     return None
+
+
+def _suggest_author_handle(query: str, matches: list[tuple]) -> str | None:
+    """Offer one source-backed spelling when the entire query matched only approximately."""
+    if len(query) < MIN_FUZZY_TERM_LENGTH or not matches or matches[0][0] != FUZZY_IDENTITY_RANK:
+        return None
+    handles = {
+        handle
+        for _, _, _, artifact in matches
+        for author in artifact["evolved"].get("authors", [])
+        if (handle := author.get("github_login")) and _within_one_edit(query, handle.casefold())
+    }
+    return handles.pop() if len(handles) == 1 else None
 
 
 def artifact_search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask MultiDict or mapping
@@ -330,6 +344,7 @@ def artifact_search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Fl
     link_query = urlencode({key: value for key, value in link_params.items() if value})
     return {
         "count": len(matches),
+        "suggested_author": _suggest_author_handle(query.casefold(), matches),
         "next": f"{ARTIFACTS_PATH}?{link_query}&page={page + 1}" if end < len(matches) else None,
         "previous": f"{ARTIFACTS_PATH}?{link_query}&page={page - 1}" if page > 1 else None,
         "results": [artifact for _, _, _, artifact in matches[start:end]],

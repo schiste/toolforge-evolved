@@ -639,6 +639,13 @@ def test_catalog_artifact_search_ranks_names_sources_and_attributed_authors(clie
     assert results("Fuzaheado Lih unknown") == []
     assert results("fuzaheadoo") == []
     assert results("Loh") == []
+    def suggestion(query):
+        return client.get(path, query_string={"q": query}).get_json()["suggested_author"]
+    assert suggestion("fuzaheado") == "fuzheado"
+    assert suggestion("fuzheado") is None
+    assert suggestion("pageviewx-api") is None
+    other["evolved"]["authors"] = [{"github_login": "fuxzaheado"}]
+    assert suggestion("fuzaheado") is None
 
 
 def test_catalog_artifact_detail_withdrawal_fails_closed(client, public_skill_snapshots):
