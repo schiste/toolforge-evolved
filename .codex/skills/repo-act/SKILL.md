@@ -25,6 +25,12 @@ description: Use after repo-onboarding or Explore when moving from orientation i
 - Re-run lint/build only after the focused validation passes.
 - Document any override-based maintainer note that affected the change plan.
 
+## Verify a skill publication
+
+- Pin the source revision and compare its skill roots with the review inventory. Record separate counts for review records, staged snapshots and public skills.
+- Page through `skills/list` and compare the published URIs with the approved digests. Check the description and pinned source attribution on each catalog record, including the license notice when it sits outside the upstream skill directory.
+- For each approved manifest, read its files with `resources/read`, decode text or base64 as indicated, and compare byte lengths and SHA-256 digests. Pace verification within the provider's request budgets. Confirm withheld URIs return errors from both `skills/get` and `resources/read`.
+
 ## Useful Commands
 
 - `fast_test`: `npm run test:unit`
