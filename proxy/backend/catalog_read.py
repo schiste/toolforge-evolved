@@ -278,15 +278,14 @@ def _artifact_rank(artifact: dict[str, Any], terms: list[str]) -> int | None:
     source = evolved["source"]
     frontmatter = skill["frontmatter"]
     name = artifact["name"].casefold()
-    entrypoint = next(
-        (resource for resource in skill["resources"] if resource["uri"] == evolved["mcp"]["resource_uri"]), {}
+    author_names = (
+        value
+        for author in evolved.get("authors", [])
+        for field in ("display", "wiki_username", "github_login")
+        if (value := author.get(field))
     )
-    attribution = entrypoint.get("_meta", {}).get(skill_snapshots.NAMESPACE + "attribution", {})
-    author = json.dumps(attribution.get("author", []), ensure_ascii=False)
-    identities = " ".join((name, evolved["artifact_id"], source["id"], source["repository"], skill["root"], author))
-    identities = identities.casefold()
-    metadata = json.dumps(frontmatter, ensure_ascii=False).casefold()
-    text = artifact["description"].casefold() + " " + metadata
+    identities = " ".join((name, source["id"], source["repository"], skill["root"], *author_names)).casefold()
+    text = " ".join((artifact["description"], *map(str, frontmatter.values()))).casefold()
     if name == " ".join(terms):
         return 0
     if all(term in identities for term in terms):

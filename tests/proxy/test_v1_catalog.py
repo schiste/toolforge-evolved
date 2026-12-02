@@ -625,9 +625,7 @@ def test_catalog_artifact_search_ranks_names_sources_and_attributed_authors(clie
     evolved = skill["evolved"]
     evolved["source"]["repository"] = "https://github.com/Fuzheado/wiki-skills"
     evolved["skill"]["root"] = "skills/pageviews-api"
-    evolved["skill"]["resources"][0]["_meta"] = {
-        skill_snapshots.NAMESPACE + "attribution": {"author": [{"name": "Andrew Lih", "wiki_username": "Fuzheado"}]}
-    }
+    evolved["authors"] = [{"display": "Andrew Lih", "wiki_username": "Fuzheado", "github_login": "fuzheado"}]
     other["name"] = "aaa"
     other["description"] = "Lookup by Fuzheado"
     path = "/v1/catalog/artifacts/"
