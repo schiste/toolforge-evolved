@@ -137,6 +137,7 @@
 {"module":"tests.proxy.test_mcp_server","symbol":"s.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cn4n2fxcy6f7qknlw5lekxa7se","file":"tests/proxy/test_mcp_server.py"}
 {"module":"tests.proxy.test_mcp_server","symbol":"security","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:epq7xqh3qxjivnjajsaaxdb4li","file":"tests/proxy/test_mcp_server.py"}
 {"module":"tests.proxy.test_mcp_server","symbol":"security.clear_rate_limits","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2hw66sq7nmwopzca7xt3ne5o3e","file":"tests/proxy/test_mcp_server.py"}
+{"module":"tests.proxy.test_mcp_server","symbol":"security.clear_rate_limits","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4x77tetuiuby6pu6nl3hcjvyou","file":"tests/proxy/test_mcp_server.py"}
 {"module":"tests.proxy.test_mcp_server","symbol":"security.clear_rate_limits","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:gwsdt3ofpwdwvmn3q4hhlacnoa","file":"tests/proxy/test_mcp_server.py"}
 {"module":"tests.proxy.test_mcp_server","symbol":"security.mcp_rate_limited","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6rinhjfdvx3et7j6bx2kbvhvvy","file":"tests/proxy/test_mcp_server.py"}
 {"module":"tests.proxy.test_mcp_server","symbol":"send","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ujf6zl4plclrt4ikhnzfh7y6pu","file":"tests/proxy/test_mcp_server.py"}
