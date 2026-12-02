@@ -50,12 +50,12 @@ const S = {
 	default: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
-		<p><a href="/search?artifact_type=skill">Browse skills</a></p>
+		<p><a href="/search?artifact_type=skill">Browse AI skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
-					<label for="facet-q" class="skip-label">Search within tools</label>
-					<input id="facet-q" class="facets__search" type="search" placeholder="Search tools…" autocomplete="off" value="" />
+					<label for="facet-q" class="skip-label">Search tools, skills, and people</label>
+					<input id="facet-q" class="facets__search" type="search" placeholder="Search tools, skills, and people" autocomplete="off" value="" />
 				</form>
 				<div class="facet-group"><h2 class="facet-group__title">Status</h2><label class="facet"><input type="checkbox" data-status="active" checked> <span>Active</span></label><label class="facet"><input type="checkbox" data-status="deprecated" checked> <span>Deprecated</span></label><label class="facet"><input type="checkbox" data-status="experimental" checked> <span>Experimental</span></label><label class="facet"><input type="checkbox" data-status="archived"> <span>Archived</span></label></div>
 				<div data-facet-groups>
@@ -141,12 +141,12 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 	empty: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
-		<p><a href="/search?artifact_type=skill">Browse skills</a></p>
+		<p><a href="/search?artifact_type=skill">Browse AI skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
-					<label for="facet-q" class="skip-label">Search within tools</label>
-					<input id="facet-q" class="facets__search" type="search" placeholder="Search tools…" autocomplete="off" value="" />
+					<label for="facet-q" class="skip-label">Search tools, skills, and people</label>
+					<input id="facet-q" class="facets__search" type="search" placeholder="Search tools, skills, and people" autocomplete="off" value="" />
 				</form>
 				<div class="facet-group"><h2 class="facet-group__title">Status</h2><label class="facet"><input type="checkbox" data-status="active" checked> <span>Active</span></label><label class="facet"><input type="checkbox" data-status="deprecated" checked> <span>Deprecated</span></label><label class="facet"><input type="checkbox" data-status="experimental" checked> <span>Experimental</span></label><label class="facet"><input type="checkbox" data-status="archived"> <span>Archived</span></label></div>
 				<div data-facet-groups>
@@ -170,12 +170,12 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 	status: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
-		<p><a href="/search?artifact_type=skill">Browse skills</a></p>
+		<p><a href="/search?artifact_type=skill">Browse AI skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
-					<label for="facet-q" class="skip-label">Search within tools</label>
-					<input id="facet-q" class="facets__search" type="search" placeholder="Search tools…" autocomplete="off" value="" />
+					<label for="facet-q" class="skip-label">Search tools, skills, and people</label>
+					<input id="facet-q" class="facets__search" type="search" placeholder="Search tools, skills, and people" autocomplete="off" value="" />
 				</form>
 				<div class="facet-group"><h2 class="facet-group__title">Status</h2><label class="facet"><input type="checkbox" data-status="active"> <span>Active</span></label><label class="facet"><input type="checkbox" data-status="deprecated" checked> <span>Deprecated</span></label><label class="facet"><input type="checkbox" data-status="experimental"> <span>Experimental</span></label><label class="facet"><input type="checkbox" data-status="archived"> <span>Archived</span></label></div>
 				<div data-facet-groups>
@@ -261,12 +261,12 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 	status_none: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
-		<p><a href="/search?artifact_type=skill">Browse skills</a></p>
+		<p><a href="/search?artifact_type=skill">Browse AI skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
-					<label for="facet-q" class="skip-label">Search within tools</label>
-					<input id="facet-q" class="facets__search" type="search" placeholder="Search tools…" autocomplete="off" value="" />
+					<label for="facet-q" class="skip-label">Search tools, skills, and people</label>
+					<input id="facet-q" class="facets__search" type="search" placeholder="Search tools, skills, and people" autocomplete="off" value="" />
 				</form>
 				<div class="facet-group"><h2 class="facet-group__title">Status</h2><label class="facet"><input type="checkbox" data-status="active"> <span>Active</span></label><label class="facet"><input type="checkbox" data-status="deprecated"> <span>Deprecated</span></label><label class="facet"><input type="checkbox" data-status="experimental"> <span>Experimental</span></label><label class="facet"><input type="checkbox" data-status="archived"> <span>Archived</span></label></div>
 				<div data-facet-groups>
@@ -378,6 +378,7 @@ const skillArtifact = {
 	description: "Find tools <safely>",
 	tool_names: ["related-tool"],
 	evolved: {
+		artifact_type: "skill",
 		artifact_id: "skill:example/lookup",
 		source: { id: "example", repository: "https://example.test/skills" },
 		revision: "a".repeat(40),
@@ -397,7 +398,7 @@ test("browse skills searches independently, preserves search and pagination, and
 	const result = await search.viewSearch();
 	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/catalog/artifacts/?artifact_type=skill&q=lookup&page=2");
 	assert.equal(h.apiGet.mock.calls.length, 0);
-	assert.match(result.html, /<h1 class="page__title">Browse skills<\/h1>/);
+	assert.match(result.html, /<h1 class="page__title">Browse AI skills<\/h1>/);
 	assert.ok(
 		result.html.includes('href="/search?artifact_type=skill&amp;q=lookup&amp;artifact_id=skill%3Aexample%2Flookup"')
 	);
@@ -445,7 +446,7 @@ test("search ignores removed popularity sort and renders normal cards", async ()
 	});
 	const r = await search.viewSearch();
 	assert.equal(r.title, "“maps” — Toolhub");
-	assert.match(r.html, /href="\/search\?artifact_type=skill&amp;q=maps">Browse skills/);
+	assert.match(r.html, /href="\/search\?artifact_type=skill&amp;q=maps">Browse AI skills/);
 	assert.ok(r.html.includes('<option value="relevance">Most relevant</option>'));
 	assert.ok(!r.html.includes('<option value="views">Popular this week</option>'));
 	assert.ok(!r.html.includes("views experimental"));
@@ -591,7 +592,7 @@ test("an unreadable cache surfaces the live failure instead of an empty result p
 	// With nothing left to show, the original live error has to reach the
 	// caller: swallowing it would render a convincing, and wrong, "no tools
 	// match" page over a backend that is simply down.
-	setUrl("q=cite");
+	setUrl("q=cite&artifact_type=tool");
 	h.apiGet.mockRejectedValue(new Error("down"));
 	h.cachedCanonicalTools.mockRejectedValue(new Error("cache unreadable"));
 
@@ -967,4 +968,68 @@ test("local strip: absent when the backend fails, has no matches, or page > 1", 
 	h.apiGet.mockResolvedValue({ results: [], count: 60, facets: {} });
 	await search.viewSearch();
 	assert.equal(h.backendGetJson.mock.calls.length, 0, "no local fetch beyond page 1");
+});
+
+test("global search keeps published AI skills visible when the tool index is down", async () => {
+	setUrl("q=fuzaheado");
+	h.apiGet.mockRejectedValue(new Error("tools offline"));
+	h.backendGetJson.mockImplementation(async (path) =>
+		path.startsWith("/v1/catalog/artifacts/")
+			? { count: 50, suggested_author: "fuzheado", results: [skillArtifact] }
+			: null
+	);
+	const result = await search.viewSearch();
+	document.body.innerHTML = result.html;
+	assert.equal(document.querySelector("h1").textContent, "Search results");
+	const section = document.querySelector('[aria-labelledby="search-skill-results"]');
+	assert.ok(section.textContent.includes("lookup"));
+	assert.equal(
+		section.querySelector('a[href="/search?artifact_type=skill&q=fuzaheado"]').getAttribute("href"),
+		"/search?artifact_type=skill&q=fuzaheado"
+	);
+	assert.ok(section.querySelector('a[href="/search?q=fuzheado"]'));
+	assert.match(section.textContent, /50 skills/);
+	assert.match(result.html, /Tool results could not be loaded/);
+	assert.doesNotMatch(result.html, /No tools match/);
+});
+
+test("skill cards and detail credit the upstream name, GitHub spelling and verified local profile", async () => {
+	const attributed = {
+		...skillArtifact,
+		evolved: {
+			...skillArtifact.evolved,
+			authors: [{ name: "Andrew <Lih>", display: "Andrew Lih", person_id: "public-id", github_login: "fuzheado" }]
+		}
+	};
+	for (const url of ["artifact_type=skill", "artifact_type=skill&artifact_id=skill%3Aexample%2Flookup"]) {
+		setUrl(url);
+		h.backendGetJson.mockResolvedValue(
+			url.includes("artifact_id") ? attributed : { count: 1, results: [attributed] }
+		);
+		const result = await search.viewSearch();
+		document.body.innerHTML = result.html;
+		assert.equal(document.querySelector('a[href="/people/public-id"]').textContent, "Andrew <Lih>");
+		assert.equal(document.querySelector('a[href="https://github.com/fuzheado"]').textContent, "@fuzheado");
+	}
+});
+
+test("skills-only search rejects a tool payload and never requests canonical tools", async () => {
+	setUrl("artifact_type=skill&q=pattypan");
+	h.backendGetJson.mockResolvedValue({ count: 1, results: [rawTool("pattypan")] });
+	await assert.rejects(search.viewSearch(), /Could not load the skills catalog/);
+	assert.equal(h.apiGet.mock.calls.length, 0);
+});
+
+test("navigation preserves selected filters while facets load", async () => {
+	setUrl("audiences__term=editor&q=wiki");
+	h.apiCached.mockReturnValue(false);
+	h.apiGet.mockImplementation((path) =>
+		path === "/search/facets/" ? new Promise(() => {}) : Promise.resolve({ count: 0, results: [] })
+	);
+	const result = await search.viewSearch();
+	document.body.innerHTML = result.html;
+	result.mount();
+	document.querySelector("#sort").value = "name";
+	document.querySelector("#sort").dispatchEvent(new Event("change"));
+	assert.match(h.navigateTo.mock.calls.at(-1)[0], /audiences__term=editor/);
 });

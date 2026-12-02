@@ -2,7 +2,7 @@
 import { backendGetJson } from "../lib/core/api.js";
 import { esc, safeHttpUrl } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
-import { toolHref } from "../lib/core/routing.js";
+import { personHref, toolHref } from "../lib/core/routing.js";
 
 const ARTIFACTS_PATH = "/v1/catalog/artifacts/";
 
@@ -15,11 +15,62 @@ export function skillsCatalogHref({ q = "", page = 1, id = "" } = {}) {
 	return `/search?${params}`;
 }
 
+/** @param {CatalogSkillArtifact} skill */
+function skillAuthors(skill) {
+	return (skill.evolved.authors || [])
+		.map((author) => {
+			const name = esc(author.name || author.display);
+			const credited = author.person_id
+				? `<a href="${esc(personHref(author.person_id))}" dir="auto">${name}</a>`
+				: `<span dir="auto">${name}</span>`;
+			const login = author.github_login;
+			const github = login
+				? ` <a href="https://github.com/${encodeURIComponent(login)}" dir="ltr">@${esc(login)}</a>`
+				: "";
+			return credited + github;
+		})
+		.join(", ");
+}
+
 /** @param {CatalogSkillArtifact} skill @param {string} q */
 function artifactCard(skill, q) {
 	const href = skillsCatalogHref({ id: skill.evolved.artifact_id, q });
+	const authors = skillAuthors(skill);
 	return `<li class="panel"><h2 class="panel__title"><a href="${esc(href)}" dir="auto">${esc(skill.name)}</a></h2>
-		<p dir="auto">${esc(skill.description)}</p></li>`;
+		<p class="muted">${t("search.skillFiles", "AI skill · $1 {{PLURAL:$2|file|files}}", fmt(skill.evolved.skill.resources.length), skill.evolved.skill.resources.length)}</p>
+		<p dir="auto">${esc(skill.description)}</p>${authors ? `<p>${t("search.skillByline", "By $1", authors)}</p>` : ""}</li>`;
+}
+
+/** @param {URLSearchParams} query */
+async function searchSkills(query) {
+	const data =
+		/** @type {{ count: number, suggested_author?: string | null, next: string | null, previous: string | null, results: CatalogSkillArtifact[] } | null} */ (
+			await backendGetJson(`${ARTIFACTS_PATH}?${query}`)
+		);
+	return data &&
+		Array.isArray(data.results) &&
+		data.results.every((skill) => skill?.evolved?.artifact_type === "skill")
+		? data
+		: null;
+}
+
+/** @param {string} q */
+export async function searchSkillsPreview(q) {
+	const query = new URLSearchParams({ artifact_type: "skill", q, page_size: "3" });
+	const data = await searchSkills(query).catch(() => null);
+	const title = t("search.skillResults", "AI skills");
+	const count = data?.count
+		? t("search.viewSkillResults", "View $1 {{PLURAL:$2|skill|skills}}", fmt(data.count), data.count)
+		: "";
+	const suggested = data?.suggested_author;
+	const correction = suggested
+		? `<p><a href="/search?${esc(new URLSearchParams({ q: suggested }).toString())}">${esc(t("search.authorSuggestion", "Search all categories for $1", suggested))}</a></p>`
+		: "";
+	const results =
+		data && data.results.length > 0
+			? `<ul class="card-grid grid-tools" role="list">${data.results.map((skill) => artifactCard(skill, q)).join("")}</ul>`
+			: `<p class="empty">${data ? t("skills.noMatches", "No skills match this search.") : t("skills.catalogUnavailable", "Could not load the skills catalog.")}</p>`;
+	return `<section aria-labelledby="search-skill-results"><h2 id="search-skill-results">${title}</h2>${correction}${results}${count ? `<p><a href="${esc(skillsCatalogHref({ q }))}">${esc(count)}</a></p>` : ""}</section>`;
 }
 
 /** @param {string} id @param {string} q */
@@ -27,7 +78,7 @@ async function viewSkill(id, q) {
 	const skill = /** @type {CatalogSkillArtifact | null} */ (
 		await backendGetJson(`${ARTIFACTS_PATH}${encodeURIComponent(id)}/`)
 	);
-	const back = `<p><a href="${esc(skillsCatalogHref({ q }))}">${t("search.browseSkills", "Browse skills")}</a></p>`;
+	const back = `<p><a href="${esc(skillsCatalogHref({ q }))}">${t("search.browseAiSkills", "Browse AI skills")}</a></p>`;
 	if (!skill) {
 		const title = t("skills.unavailable", "Skill snapshot unavailable");
 		return { title, html: `<div class="container page"><h1 class="page__title">${title}</h1>${back}</div>` };
@@ -38,6 +89,7 @@ async function viewSkill(id, q) {
 	const linked = skill.tool_names
 		.map((name) => `<li><a href="${esc(toolHref(name))}">${esc(name)}</a></li>`)
 		.join("");
+	const authors = skillAuthors(skill);
 	const { license, compatibility } = snapshot.skill.frontmatter;
 	return {
 		title: skill.name,
@@ -45,6 +97,7 @@ async function viewSkill(id, q) {
 			${back}<h1 class="page__title" dir="auto">${esc(skill.name)}</h1>
 			<p dir="auto">${esc(skill.description)}</p>
 			<div class="panel"><dl>
+				${authors ? `<dt>${t("search.skillAuthors", "Authors")}</dt><dd>${authors}</dd>` : ""}
 				<dt>${t("skills.source", "Source repository")}</dt><dd>${sourceUrl ? `<a href="${esc(sourceUrl)}">${esc(sourceUrl)}</a>` : esc(snapshot.source.id)}</dd>
 				<dt>${t("tool.skillRoot", "Skill root")}</dt><dd><code>${esc(snapshot.skill.root)}</code></dd>
 				<dt>${t("skills.revision", "Source revision")}</dt><dd><code>${esc(snapshot.revision)}</code></dd>
@@ -67,12 +120,9 @@ export async function viewSkillsCatalog(params) {
 	if (id) return viewSkill(id, q);
 	const page = Math.max(1, Math.min(10000, Number.parseInt(params.get("page") || "1", 10) || 1));
 	const query = new URLSearchParams({ artifact_type: "skill", q, page: String(page) });
-	const data =
-		/** @type {{ count: number, next: string | null, previous: string | null, results: CatalogSkillArtifact[] } | null} */ (
-			await backendGetJson(`${ARTIFACTS_PATH}?${query}`)
-		);
+	const data = await searchSkills(query);
 	if (!data) throw new Error(t("skills.catalogUnavailable", "Could not load the skills catalog."));
-	const title = t("search.browseSkills", "Browse skills");
+	const title = t("search.browseAiSkills", "Browse AI skills");
 	const toolsHref = q ? `/search?q=${encodeURIComponent(q)}` : "/search";
 	return {
 		title,

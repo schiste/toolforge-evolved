@@ -81,8 +81,8 @@ const S = {
 		</div>
 		<div class="hero__or" aria-hidden="true">or</div>
 		<form class="search" role="search" data-home-search>
-			<label for="home-q" class="skip-label">Search tools</label>
-			<input id="home-q" class="search__input" type="search" aria-label="Search tools" placeholder="Search 0 tools…" autocomplete="off" />
+			<label for="home-q" class="skip-label">Search tools, skills, and people</label>
+			<input id="home-q" class="search__input" type="search" aria-label="Search tools, skills, and people" placeholder="Search tools, skills, and people…" autocomplete="off" />
 			<button class="btn btn--primary btn--md search__btn" type="submit">Search</button>
 		</form>
 	</section>
@@ -128,8 +128,8 @@ const S = {
 		</div>
 		<div class="hero__or" aria-hidden="true">or</div>
 		<form class="search" role="search" data-home-search>
-			<label for="home-q" class="skip-label">Search tools</label>
-			<input id="home-q" class="search__input" type="search" aria-label="Search tools" placeholder="Search 99 tools…" autocomplete="off" />
+			<label for="home-q" class="skip-label">Search tools, skills, and people</label>
+			<input id="home-q" class="search__input" type="search" aria-label="Search tools, skills, and people" placeholder="Search tools, skills, and people…" autocomplete="off" />
 			<button class="btn btn--primary btn--md search__btn" type="submit">Search</button>
 		</form>
 	</section>
@@ -401,8 +401,8 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 		</div>
 		<div class="hero__or" aria-hidden="true">or</div>
 		<form class="search" role="search" data-home-search>
-			<label for="home-q" class="skip-label">Search tools</label>
-			<input id="home-q" class="search__input" type="search" aria-label="Search tools" placeholder="Search 2,474 tools…" autocomplete="off" />
+			<label for="home-q" class="skip-label">Search tools, skills, and people</label>
+			<input id="home-q" class="search__input" type="search" aria-label="Search tools, skills, and people" placeholder="Search tools, skills, and people…" autocomplete="off" />
 			<button class="btn btn--primary btn--md search__btn" type="submit">Search</button>
 		</form>
 	</section>
@@ -960,6 +960,7 @@ test("mount: re-mounting home removes the prior document listeners (no leak)", a
 test("mount: home search submit navigates with query", async () => {
 	await mountHome();
 	const input = document.querySelector("#home-q");
+	assert.equal(input.getAttribute("aria-label"), "Search tools, skills, and people");
 	input.value = "  maps  ";
 	document.querySelector("[data-home-search]").dispatchEvent(new Event("submit", { cancelable: true }));
 	assert.deepEqual(h.navigateTo.mock.calls.at(-1), ["/search?q=maps"]);
@@ -1242,22 +1243,13 @@ test("slice limits: featured/most-listed cap at 8, lists cap at 6", async () => 
 	assert.equal((listGrid.match(/<a class="lcard"/g) || []).length, 6);
 });
 
-test("total_tools=1 renders singular placeholder", async () => {
-	h.apiGet.mockImplementation(async (path) => {
-		if (path === "/ui/home/") return { total_tools: 1 };
-		return { results: [] };
-	});
-	const r = await home.viewHome();
-	assert.ok(r.html.includes('placeholder="Search 1 tool…"'));
-});
-
-test("ui/home reject → total 0 placeholder (covers /ui/home/ catch arrow)", async () => {
+test("ui/home rejection leaves the global search field available", async () => {
 	h.apiGet.mockImplementation(async (path) => {
 		if (path === "/ui/home/") throw new Error("nope");
 		return { results: [] };
 	});
 	const r = await home.viewHome();
-	assert.ok(r.html.includes('placeholder="Search 0 tools…"'));
+	assert.ok(r.html.includes('placeholder="Search tools, skills, and people…"'));
 });
 
 test("mount: submit with no filters navigates to bare /search", async () => {
@@ -1553,7 +1545,6 @@ test("the landing page is one request when the server composes it", async () => 
 	assert.match(r.html, /data-tool="alpha"/); // featured grid
 	assert.match(r.html, /recent__title[^>]*>Bravo</); // recently-updated panel
 	assert.match(r.html, /Curated/); // curated lists section
-	assert.match(r.html, /Search 4,461 tools/); // count came from the same payload
 });
 
 test("the landing page still renders per-section when the composed endpoint is unavailable", async () => {

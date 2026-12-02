@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { $, $$, $input, dirAttrs, esc, textAttrs } from "../lib/core/dom.js";
-import { fmt, t, tWithElements, updatedTimeTag } from "../lib/core/i18n.js";
+import { t, tWithElements, updatedTimeTag } from "../lib/core/i18n.js";
 import {
 	apiGet,
 	backendGetJson,
@@ -87,7 +87,7 @@ const INTENT_AXES = {
 /** @typedef {{ tools: Tool[], error?: boolean, loading?: boolean }} PersonalTools */
 /** @typedef {{ favorites: PersonalTools, ownTools: PersonalTools }} PersonalHomeModel */
 /** @typedef {{ model: PersonalHomeModel, refresh?: Promise<PersonalHomeModel> }} PersonalHomeResult */
-/** @typedef {{ lists: ToolList[], featuredRanked: Tool[], mostListedRanked: Tool[], recentTools: Tool[], personal?: PersonalHomeModel, cacheFallback?: boolean, totalTools?: number, replica?: any }} HomeModel */
+/** @typedef {{ lists: ToolList[], featuredRanked: Tool[], mostListedRanked: Tool[], recentTools: Tool[], personal?: PersonalHomeModel, cacheFallback?: boolean, replica?: any }} HomeModel */
 /** @typedef {Tool & { endorsement?: { count?: number } }} HomeTool */
 
 // Account resolution is substantially more expensive than the public catalog
@@ -486,7 +486,6 @@ async function composedHomeModel() {
 		mostListedRanked: rankFitsFirst(mostListed),
 		recentTools,
 		cacheFallback: false,
-		totalTools: data.totalTools,
 		replica: data.replica
 	};
 }
@@ -591,7 +590,7 @@ export async function viewHome() {
 	// retain their parallel local queries and deferred enrichment.
 	const composed = authenticated || hasHomeFilters(initialState) ? null : await composedHomeModel().catch(() => null);
 	const [home, initialModel] = composed
-		? [{ total_tools: composed.totalTools, replica: composed.replica }, composed]
+		? [{ replica: composed.replica }, composed]
 		: await Promise.all([
 				apiGet("/ui/home/").catch(() => ({})),
 				authenticated
@@ -611,8 +610,8 @@ export async function viewHome() {
 				ownTools: { tools: [], loading: true }
 			}
 		: undefined;
-	const total = home.total_tools || 0;
 	const replicaNote = replicaStatusHTML(home.replica);
+	const searchLabel = esc(t("search.globalLabel", "Search tools, skills, and people"));
 	const intentAxis = initialState.axis;
 	const intentTerm = initialState.term;
 	const intentWiki = initialState.wiki;
@@ -641,8 +640,8 @@ export async function viewHome() {
 		</div>
 		<div class="hero__or" aria-hidden="true">${t("home.or", "or")}</div>
 		<form class="search" role="search" data-home-search>
-			<label for="home-q" class="skip-label">${t("home.searchTools", "Search tools")}</label>
-			<input id="home-q" class="search__input" type="search" aria-label="${t("home.searchTools", "Search tools")}" placeholder="${t("home.searchPlaceholder", "Search $1 {{PLURAL:$2|tool|tools}}…", fmt(total), total)}" autocomplete="off" />
+			<label for="home-q" class="skip-label">${searchLabel}</label>
+			<input id="home-q" class="search__input" type="search" aria-label="${searchLabel}" placeholder="${searchLabel}…" autocomplete="off" />
 			${button(t("home.search", "Search"), { variant: "primary", type: "submit", cls: "search__btn" })}
 		</form>${
 			replicaNote
