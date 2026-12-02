@@ -3,8 +3,8 @@
   "available": true,
   "source_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
   "indexed_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
-  "source_tree_sha256": "72e023a5a31ecc36f24c2b8c2f1d123cedc930b56069e75af9ec358a9c47d0d5",
-  "indexed_tree_sha256": "72e023a5a31ecc36f24c2b8c2f1d123cedc930b56069e75af9ec358a9c47d0d5",
+  "source_tree_sha256": "89fe0a03c47975f228f1a0d5a200ec5e0a0c647282e02b513ea66961a98c481b",
+  "indexed_tree_sha256": "89fe0a03c47975f228f1a0d5a200ec5e0a0c647282e02b513ea66961a98c481b",
   "engine_version": "0.8.26",
   "coverage_mode": "partial",
   "safe_to_use": false,
@@ -22,14 +22,14 @@
     "excluded": 12
   },
   "bytes": {
-    "discovered": 11010699,
-    "eligible": 10835964,
+    "discovered": 11010721,
+    "eligible": 10835986,
     "parsed": 8617300,
     "partial": 0,
     "unsupported": 40399,
-    "non_code": 2178265,
+    "non_code": 2178287,
     "excluded": 174735,
-    "source_read": 10530599
+    "source_read": 10530621
   },
   "by_language": {
     "javascript": {
@@ -52,7 +52,7 @@
     },
     "markdown": {
       "files": 52,
-      "bytes": 931898,
+      "bytes": 931920,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -126,7 +126,7 @@
   "by_parser": {
     "none": {
       "files": 111,
-      "bytes": 2178265,
+      "bytes": 2178287,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
