@@ -617,6 +617,7 @@ export async function getTool(name) {
 			...raw,
 			...projection.record,
 			related_artifacts: raw.related_artifacts,
+			security_risk: raw.security_risk,
 			_catalogProjection: projection,
 			_cachedIconUrl: projection.asset?.url || null
 		});
@@ -633,7 +634,11 @@ export async function getTool(name) {
 		}
 		const fallback = await cachedCanonicalTools({ names: [name], limit: 1 }).catch(() => []);
 		if (fallback[0]) {
-			return withProjection({ ...(fallback[0].canonicalRecord || fallback[0]), related_artifacts: undefined });
+			return withProjection({
+				...(fallback[0].canonicalRecord || fallback[0]),
+				related_artifacts: undefined,
+				security_risk: undefined
+			});
 		}
 		throw error;
 	}

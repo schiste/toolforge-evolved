@@ -89,8 +89,10 @@ def v1_catalog_read(path: str) -> Response:  # noqa: PLR0911 - explicit compatib
     normalized = path.strip("/")
     if normalized == "search/tools":
         payload = catalog_read.search_payload(request.args)
-        has_related = any(row and "related_artifacts" in row for row in payload.get("results", ()))
-        return _local_json(payload, cache=not has_related)
+        has_local_evidence = any(
+            row and ("related_artifacts" in row or "security_risk" in row) for row in payload.get("results", ())
+        )
+        return _local_json(payload, cache=not has_local_evidence)
     if normalized == "search/facets":
         return _local_json(catalog_read.facet_search_payload(request.args))
     if normalized == "ui/home":
@@ -104,7 +106,7 @@ def v1_catalog_read(path: str) -> Response:  # noqa: PLR0911 - explicit compatib
         payload = catalog_read.tool_payload(parts[1])
         if payload is None:
             return common.deny(common.HTTP_NOT_FOUND, "tool not found")
-        return _local_json(payload, cache="related_artifacts" not in payload)
+        return _local_json(payload, cache="related_artifacts" not in payload and "security_risk" not in payload)
     if len(parts) == RESOURCE_PATH_PARTS and parts[0] == "lists":
         payload = catalog_read.list_payload(parts[1])
         return _local_json(payload) if payload is not None else common.deny(common.HTTP_NOT_FOUND, "list not found")

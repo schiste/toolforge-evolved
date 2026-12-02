@@ -64,6 +64,13 @@ scopes, technology, repository context, and review warnings, then emits determin
 assessment scores with evidence-backed recommendations. Raw source files are not
 stored.
 
+The repository-analysis worker also reports static security signals from sampled
+source, agent instruction files, and discovered skills. Tool pages show the
+scanned revision and redacted finding locations. Catalog and MCP detail
+responses expose the same report as `security_risk`; search responses carry
+the status and count. A scan that finds no signals describes only the sampled
+files and supported rules. Security findings do not affect the tool health score.
+
 ## MCP server
 
 Toolhub Evolved exposes catalog discovery as a stateless HTTP MCP server for use
