@@ -108,7 +108,7 @@ def test_skill_smoke_discovers_and_reads_the_deployed_bundle(tmp_path, monkeypat
     uri = root_uri + "SKILL.md"
     results = {
         "server/discover": {
-            "protocolVersion": smoke.MCP_VERSION,
+            "supportedVersions": [smoke.MCP_VERSION],
             "capabilities": {"extensions": {smoke.SKILL_EXTENSION: {}}},
         },
         "skills/get": {

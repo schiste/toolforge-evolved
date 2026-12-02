@@ -171,7 +171,10 @@ def verify_published_skill(base_url: str, timeout: float) -> dict[str, Any]:
     uri, bundle_digest = _skill_reference(base_url, timeout)
     discovered = _mcp(base_url, timeout, "server/discover")
     capability = discovered.get("capabilities", {}).get("extensions", {})
-    if discovered.get("protocolVersion") != MCP_VERSION or SKILL_EXTENSION not in capability:
+    versions = discovered.get("supportedVersions")
+    if not isinstance(versions, list) or MCP_VERSION not in versions:
+        raise ValueError("MCP discovery does not advertise the expected protocol version")
+    if SKILL_EXTENSION not in capability:
         raise ValueError("MCP discovery does not advertise the expected Skills extension")
 
     result = _mcp(base_url, timeout, "skills/get", uri=uri)
