@@ -23,6 +23,7 @@ REQUEST_TIMEOUT = 20
 TOKEN_REFRESH_SKEW_SECONDS = 60
 SCOPES = "read write"
 HTTP_NO_CONTENT = 204
+HTTP_UNAUTHORIZED = 401
 USER_AGENT = "toolhub-evolved/0.2 (https://toolhub-evolved.toolforge.org; christophe@aeptus.com)"
 _CACHEABLE_MIN_STATUS = 200
 _CACHEABLE_MAX_STATUS = 300
@@ -377,4 +378,9 @@ def request_with_token(method: str, path: str, *, access_token: str, json: objec
 def api_request(user_id: int, method: str, path: str, *, json: object | None = None) -> tuple[object, int]:
     """Call the official Toolhub API using a stored user grant."""
     grant = _grant_for_user(user_id)
-    return request_with_token(method, path, access_token=grant.access_token, json=json)
+    try:
+        return request_with_token(method, path, access_token=grant.access_token, json=json)
+    except ToolhubAPIError as exc:
+        if exc.status_code == HTTP_UNAUTHORIZED:
+            raise ToolhubAuthError(TOOLHUB_REAUTH_MESSAGE) from exc
+        raise
