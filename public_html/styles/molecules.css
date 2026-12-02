@@ -1450,6 +1450,10 @@ li.le__empty {
 	box-shadow: var(--shadow);
 }
 
+.search .search__input {
+	min-inline-size: 0;
+}
+
 .search__btn {
 	padding: var(--space-0) var(--space-4);
 }
