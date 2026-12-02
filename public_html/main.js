@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { $, esc } from "./lib/core/dom.js";
+import { $ } from "./lib/core/dom.js";
 import { backendErrorExplanation, backendGetJson } from "./lib/core/api.js";
 import {
 	markAppBootStart,
@@ -234,26 +234,46 @@ function themeOptions() {
 		["dark", t("theme.dark", "Dark theme"), "moon"]
 	];
 }
+const themeToggle = $("#theme-toggle");
+
 function renderThemeToggle() {
-	const el = $("#theme-toggle");
-	if (!el) return;
+	if (!themeToggle) return;
 	const active = document.documentElement.getAttribute("data-theme");
-	el.innerHTML = themeOptions()
-		.map(
-			([val, label, ic]) =>
-				`<button type="button" class="theme-toggle__opt${val === active ? " is-active" : ""}" role="radio" aria-checked="${val === active}" data-theme-choice="${esc(val)}" title="${esc(label)}" aria-label="${esc(label)}">${icon(ic)}</button>`
-		)
-		.join("");
+	for (const [value, label, iconName] of themeOptions()) {
+		const checked = value === active;
+		const option = themeToggle.querySelector(`[data-theme-choice="${value}"]`) ?? document.createElement("button");
+		option.setAttribute("type", "button");
+		option.className = `theme-toggle__opt${checked ? " is-active" : ""}`;
+		option.setAttribute("role", "radio");
+		option.setAttribute("aria-checked", String(checked));
+		option.setAttribute("data-theme-choice", value);
+		option.setAttribute("title", label);
+		option.setAttribute("aria-label", label);
+		option.setAttribute("tabindex", checked ? "0" : "-1");
+		if (!option.parentElement) {
+			option.innerHTML = icon(iconName);
+			themeToggle.append(option);
+		}
+	}
 }
 renderThemeToggle();
 localizeShell();
-const themeToggle = $("#theme-toggle");
 if (themeToggle) {
 	themeToggle.addEventListener("click", (e) => {
 		const btn = e.target?.closest("[data-theme-choice]");
 		if (!btn) return;
 		setThemeChoice(/** @type {string} */ (btn.getAttribute("data-theme-choice")));
 		renderThemeToggle();
+	});
+	themeToggle.addEventListener("keydown", (e) => {
+		if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+		const option = e.target?.closest("[data-theme-choice]");
+		// In this two-choice group, every arrow wraps to the other radio.
+		const other = option?.nextElementSibling || option?.previousElementSibling;
+		if (!(other instanceof HTMLButtonElement)) return;
+		e.preventDefault();
+		other.focus();
+		other.click();
 	});
 }
 // While no explicit choice is stored, keep the active highlight in sync with the OS.
