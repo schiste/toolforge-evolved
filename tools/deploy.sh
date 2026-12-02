@@ -38,12 +38,16 @@ if [ -n "$deploy_status" ]; then
 fi
 
 echo "Updating $REPO_DIR ..."
-# The re-exec below runs after the pull, so the second process would recompute
-# this from the already-updated HEAD and name the commit it just deployed as the
-# rollback target -- the one commit that is known not to work. Carry the real
-# pre-deploy SHA across the boundary instead.
+# Carry the original checkout across re-exec for emergency recovery.
 deploy_head_before="${TOOLHUB_DEPLOY_HEAD_BEFORE:-$(git -C "$REPO_DIR" rev-parse HEAD)}"
-git -C "$REPO_DIR" pull --ff-only
+git -C "$REPO_DIR" fetch --no-tags origin refs/heads/main
+deploy_remote_head="$(git -C "$REPO_DIR" rev-parse FETCH_HEAD)"
+if [ "$deploy_remote_head" != "$expected_deploy_sha" ]; then
+	echo "Refusing deploy: expected $expected_deploy_sha but remote main resolved to $deploy_remote_head; the Toolforge checkout was left untouched." >&2
+	exit 1
+fi
+# Merge the checked commit by ID so an unrelated fetch cannot change the target.
+git -C "$REPO_DIR" merge --ff-only "$expected_deploy_sha"
 deploy_head_after="$(git -C "$REPO_DIR" rev-parse HEAD)"
 if [ "$deploy_head_after" != "$expected_deploy_sha" ]; then
 	echo "Refusing deploy: expected $expected_deploy_sha but Toolforge main resolved to $deploy_head_after; no migration, build, or restart was run." >&2

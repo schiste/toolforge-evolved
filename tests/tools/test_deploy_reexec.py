@@ -1,20 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The rollback target a failed deploy prints must survive the script's re-exec.
 
-tools/deploy.sh pulls, and if the pull moved HEAD it re-execs the freshly pulled
+tools/deploy.sh fast-forwards to the approved SHA and re-execs the updated
 copy of itself so the rest of the deploy runs the reviewed script rather than the
 one that was on disk when the operator typed the command. That re-exec is also
 the moment the pre-deploy SHA can be lost: the second process starts over from
 the top, and `git rev-parse HEAD` now answers with the commit that was just
-pulled. A smoke failure would then tell the operator to restore the very commit
+checked out. A smoke failure would then tell the operator to restore the very commit
 that is breaking production, which docs/RUNBOOK.md promises it will not do.
 
 The prologue is exercised here for real -- the copy under test is the shipped
 file, truncated after the re-exec block and told to print what it decided --
-with a stub `git` whose `pull` actually moves HEAD, because that is the only
+with a stub `git` whose `merge` actually moves HEAD, because that is the only
 case in which the two processes disagree.
 """
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -38,7 +39,7 @@ def _prologue(tmp_path: Path) -> Path:
 
 
 def _stub_git(tmp_path: Path) -> Path:
-    """A `git` whose `pull` moves HEAD, like the pull a deploy actually does."""
+    """A `git` whose fetch resolves upstream and whose merge moves HEAD."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     head = tmp_path / "head"
@@ -47,18 +48,19 @@ def _stub_git(tmp_path: Path) -> Path:
     stub.write_text(
         # Match the subcommand, never the whole argument string: the repository
         # path is in there too, and a tmp directory named after this test would
-        # otherwise make every `rev-parse` look like a `pull`.
+        # otherwise make every `rev-parse` look like a `merge`.
         "#!/bin/sh\n"
         f'head_file="{head}"\n'
         '[ "$1" = "-C" ] && shift 2\n'
         'case "$1" in\n'
-        f'  pull) printf %s "{AFTER_SHA}" > "$head_file" ;;\n'
+        '  fetch) exit 0 ;;\n'
+        '  merge) printf %s "$3" > "$head_file" ;;\n'
         '  branch) printf "%s\\n" "${DEPLOY_TEST_BRANCH:-main}" ;;\n'
         '  status)\n'
         '    if [ "${DEPLOY_TEST_STATUS_FAIL:-0}" = "1" ]; then exit 128; fi\n'
         '    if [ "${DEPLOY_TEST_DIRTY:-0}" = "1" ]; then printf "%s\\n" " M tracked"; fi\n'
         '    exit 0 ;;\n'
-        '  rev-parse) cat "$head_file" ;;\n'
+        f'  rev-parse) if [ "$2" = FETCH_HEAD ]; then printf "%s\\n" "{AFTER_SHA}"; else cat "$head_file"; fi ;;\n'
         "esac\n"
     )
     stub.chmod(0o755)
@@ -72,7 +74,7 @@ def _run(tmp_path: Path) -> dict[str, str]:
     return dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line and line[0].isupper())
 
 
-def test_a_pull_that_moves_head_still_reports_the_pre_deploy_commit(tmp_path: Path) -> None:
+def test_a_fast_forward_that_moves_head_still_reports_the_pre_deploy_commit(tmp_path: Path) -> None:
     reported = _run(tmp_path)
 
     assert reported["DEPLOYED"] == AFTER_SHA
@@ -100,7 +102,7 @@ def _run_with_expected_sha(
     return subprocess.run(["sh", str(script)], capture_output=True, text=True, env=env, timeout=60, check=False)
 
 
-def test_missing_expected_sha_fails_closed_before_pull(tmp_path: Path) -> None:
+def test_missing_expected_sha_fails_closed_before_fetch(tmp_path: Path) -> None:
     script = _prologue(tmp_path)
     env = {"PATH": f"{_stub_git(tmp_path)}:/usr/bin:/bin", "HOME": str(tmp_path)}
 
@@ -108,7 +110,7 @@ def test_missing_expected_sha_fails_closed_before_pull(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "TOOLHUB_DEPLOY_EXPECTED_SHA is required" in result.stderr
-    assert (tmp_path / "head").read_text() == BEFORE_SHA, "missing SHA reached git pull"
+    assert (tmp_path / "head").read_text() == BEFORE_SHA, "missing SHA moved the checkout"
     assert "Restarting deploy with the updated script" not in result.stdout
 
 
@@ -120,13 +122,46 @@ def test_expected_sha_mismatch_aborts_before_reexecuting_the_new_revision(tmp_pa
     assert "Restarting deploy with the updated script" not in result.stdout
 
 
-def test_expected_sha_must_be_a_full_lowercase_git_sha_before_pull(tmp_path: Path) -> None:
+def test_remote_advance_does_not_change_the_deployment_checkout(tmp_path: Path) -> None:
+    upstream = tmp_path / "upstream"
+    checkout = tmp_path / "checkout"
+    script = _prologue(upstream)
+
+    def git(repo: Path, *args: str) -> str:
+        return subprocess.check_output(["git", "-C", str(repo), *args], text=True, timeout=30).strip()
+
+    git(upstream, "init", "-b", "main")
+    git(upstream, "config", "user.name", "Deployment test")
+    git(upstream, "config", "user.email", "test@example.invalid")
+    git(upstream, "add", "tools/deploy.sh")
+    git(upstream, "commit", "-m", "Approved release")
+    approved = git(upstream, "rev-parse", "HEAD")
+    git(tmp_path, "clone", str(upstream), str(checkout))
+    script.write_text(script.read_text() + "# A newer, unapproved release\n")
+    git(upstream, "commit", "-am", "Advance main after approval")
+
+    result = subprocess.run(
+        ["sh", str(checkout / "tools" / "deploy.sh")],
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), "TOOLHUB_DEPLOY_EXPECTED_SHA": approved},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert "Refusing deploy: expected" in result.stderr
+    assert git(checkout, "rev-parse", "HEAD") == approved
+    assert (checkout / "tools" / "deploy.sh").read_text() != script.read_text()
+
+
+def test_expected_sha_must_be_a_full_lowercase_git_sha_before_fetch(tmp_path: Path) -> None:
     result = _run_with_expected_sha(tmp_path, "not-a-sha")
 
     assert result.returncode == 1
     assert "must be a 40-character lowercase Git SHA" in result.stderr
     assert "Restarting deploy with the updated script" not in result.stdout
-    assert (tmp_path / "head").read_text() == BEFORE_SHA, "invalid approval SHA reached git pull"
+    assert (tmp_path / "head").read_text() == BEFORE_SHA, "invalid approval SHA moved the checkout"
 
 
 def test_expected_sha_survives_the_script_reexec(tmp_path: Path) -> None:
@@ -138,28 +173,28 @@ def test_expected_sha_survives_the_script_reexec(tmp_path: Path) -> None:
     assert f"ROLLBACK_TARGET={BEFORE_SHA}" in result.stdout
 
 
-def test_expected_sha_requires_main_branch_before_pull(tmp_path: Path) -> None:
+def test_expected_sha_requires_main_branch_before_fetch(tmp_path: Path) -> None:
     result = _run_with_expected_sha(tmp_path, AFTER_SHA, DEPLOY_TEST_BRANCH="release")
 
     assert result.returncode == 1
     assert "expected Toolforge checkout on main" in result.stderr
-    assert (tmp_path / "head").read_text() == BEFORE_SHA, "non-main checkout reached git pull"
+    assert (tmp_path / "head").read_text() == BEFORE_SHA, "non-main checkout moved the checkout"
 
 
-def test_expected_sha_requires_clean_checkout_before_pull(tmp_path: Path) -> None:
+def test_expected_sha_requires_clean_checkout_before_fetch(tmp_path: Path) -> None:
     result = _run_with_expected_sha(tmp_path, AFTER_SHA, DEPLOY_TEST_DIRTY="1")
 
     assert result.returncode == 1
     assert "checkout is dirty" in result.stderr
-    assert (tmp_path / "head").read_text() == BEFORE_SHA, "dirty checkout reached git pull"
+    assert (tmp_path / "head").read_text() == BEFORE_SHA, "dirty checkout moved the checkout"
 
 
-def test_git_status_failure_fails_closed_before_pull(tmp_path: Path) -> None:
+def test_git_status_failure_fails_closed_before_fetch(tmp_path: Path) -> None:
     result = _run_with_expected_sha(tmp_path, AFTER_SHA, DEPLOY_TEST_STATUS_FAIL="1")
 
     assert result.returncode != 0
     assert "could not verify Toolforge checkout status" in result.stderr
-    assert (tmp_path / "head").read_text() == BEFORE_SHA, "status failure reached git pull"
+    assert (tmp_path / "head").read_text() == BEFORE_SHA, "status failure moved the checkout"
 
 
 def test_migration_job_requests_one_gib_of_memory(tmp_path: Path) -> None:
