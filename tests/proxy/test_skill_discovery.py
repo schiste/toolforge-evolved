@@ -80,7 +80,7 @@ body
     cases = [
         ("body", "start"),
         ("---\nname: review", "closed"),
-        ("---\n: value\n---", "key"),
+        ("---\n: value\n---", "invalid YAML"),
         ("---\nname: review\ninvalid\n---", "invalid YAML"),
         ("---\nname: review\n---", "name and description"),
         ("---\ndescription: review\n---", "name and description"),

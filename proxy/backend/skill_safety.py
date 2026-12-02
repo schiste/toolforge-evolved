@@ -177,6 +177,7 @@ class SafetyReview(TypedDict):
 
     policy: str
     status: str
+    coverage_complete: bool
     content_sha256: str
     findings: list[Finding]
 
@@ -337,6 +338,7 @@ def analyze_bundle(files: Mapping[str, bytes], *, content_sha256: str) -> Safety
     return {
         "policy": POLICY_VERSION,
         "status": status,
+        "coverage_complete": all(is_risk_rule(item["rule"]) for item in findings + risk_findings),
         "content_sha256": content_sha256,
         "findings": (risk_findings + findings)[:MAX_FINDINGS],
     }

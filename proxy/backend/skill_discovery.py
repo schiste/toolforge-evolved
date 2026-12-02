@@ -202,6 +202,7 @@ def _artifact(  # noqa: PLR0913 - resource inventory is independent of observed 
     safety_review = skill_safety.analyze_bundle(bundle, content_sha256=skill_safety.bundle_digest(bundle))
     expected = _resource_paths(root, tracked_paths, roots) if tracked_paths is not None else None
     if expected != paths:
+        safety_review["coverage_complete"] = False
         if safety_review["status"] == "clear":
             safety_review["status"] = "incomplete"
         rule = "inventory_unverified" if expected is None else "unobserved_resources"

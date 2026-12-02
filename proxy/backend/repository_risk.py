@@ -159,7 +159,7 @@ def _skill_findings(catalog: Mapping[str, Any]) -> tuple[list[dict[str, Any]], i
     incomplete = 0
     for artifact in catalog["artifacts"]:
         review = artifact["evolved"]["safety_review"]
-        incomplete += any(not skill_safety.is_risk_rule(signal["rule"]) for signal in review["findings"])
+        incomplete += not review["coverage_complete"]
         root = artifact["skill"]["root"]
         for signal in review["findings"]:
             rule = signal["rule"]

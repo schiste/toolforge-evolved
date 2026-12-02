@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "proxy"))
 
-from backend import repository_risk  # noqa: E402
+from backend import repository_risk, skill_safety  # noqa: E402
 
 CATALOG = {"artifacts": [], "refresh": {}}
 
@@ -76,3 +76,17 @@ def test_screens_skill_entrypoints_that_could_not_be_bundled() -> None:
     assert report["findings"] == [
         {"rule": "prompt_instruction_override", "path": "SKILL.md", "line": 1, "source": "instructions"},
     ]
+
+
+def test_coverage_gaps_survive_the_evidence_limit() -> None:
+    bundle = {
+        "SKILL.md": b"Skill instructions",
+        "unknown.dat": b"\x00\xff",
+        **{f"binary-{index}.wasm": b"\x00asm" for index in range(skill_safety.MAX_FINDINGS)},
+    }
+    review = skill_safety.analyze_bundle(bundle, content_sha256=skill_safety.bundle_digest(bundle))
+    assert review["status"] == "flagged"
+    assert all(finding["rule"] == "opaque_executable_or_archive" for finding in review["findings"])
+    artifact = {"skill": {"root": "skills/example"}, "evolved": {"safety_review": review}}
+    report = repository_risk.analyze([], {**CATALOG, "artifacts": [artifact]}, revision="d" * 40)
+    assert report["coverage"]["skillsIncomplete"] == 1
