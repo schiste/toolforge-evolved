@@ -487,14 +487,17 @@ function renderListEdit(src, { editing, officialEditing }) {
 			renderTools();
 			resetChangeReview();
 		});
+		let searchRequest = 0;
 		async function runSearch() {
 			const q = /** @type {HTMLInputElement} */ ($input("#le-q")).value.trim();
 			if (!q) return;
+			const request = ++searchRequest;
 			resultsEl.innerHTML = `<p class="le__searching">${t("lists.searching", "Searching…")}</p>`;
+			let html;
 			try {
 				const data = await apiGet("/search/tools/", { q, page_size: "8" });
 				const rows = (data.results || []).map((/** @type {any} */ tool) => normalizeTool(tool));
-				resultsEl.innerHTML =
+				html =
 					rows.length > 0
 						? rows
 								.map((/** @type {Tool} */ t) => {
@@ -505,8 +508,9 @@ function renderListEdit(src, { editing, officialEditing }) {
 								.join("")
 						: `<p class="le__empty">${t("lists.noMatches", "No matches.")}</p>`;
 			} catch {
-				resultsEl.innerHTML = `<p class="le__empty">${t("lists.searchFailed", "Search failed.")}</p>`;
+				html = `<p class="le__empty">${t("lists.searchFailed", "Search failed.")}</p>`;
 			}
+			if (request === searchRequest) resultsEl.innerHTML = html;
 		}
 		/** @type {HTMLElement} */ ($("[data-le-search]")).addEventListener("click", runSearch);
 		/** @type {HTMLInputElement} */ ($input("#le-q")).addEventListener("keydown", (e) => {

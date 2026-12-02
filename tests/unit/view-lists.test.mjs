@@ -978,6 +978,29 @@ test("mount edit: search renders results and add appends a tool", async () => {
 	assert.ok(addC.hasAttribute("disabled"), "added button becomes disabled");
 });
 
+test.each(["result", "error"])("mount edit: an older search %s cannot replace newer results", async (outcome) => {
+	mountEdit("demo-1", { id: "demo-1", title: "T", description: "", tools: [] });
+	const older = Promise.withResolvers();
+	h.apiGet
+		.mockReturnValueOnce(older.promise)
+		.mockResolvedValueOnce({ results: [rawTool("new-tool", { title: "New tool" })] });
+	const input = document.querySelector("#le-q");
+	const search = document.querySelector("[data-le-search]");
+	const results = document.querySelector("[data-le-results]");
+
+	input.value = "old";
+	search.click();
+	input.value = "new";
+	search.click();
+	await tick();
+	assert.ok(results.querySelector('[data-add="new-tool"]'));
+
+	if (outcome === "error") older.reject(new Error("Old search failed"));
+	else older.resolve({ results: [rawTool("old-tool", { title: "Old tool" })] });
+	await tick();
+	assert.ok(results.querySelector('[data-add="new-tool"]'));
+});
+
 test("mount edit: empty search query is ignored", async () => {
 	mountEdit("demo-1", { id: "demo-1", title: "T", description: "", tools: [] });
 	document.querySelector("#le-q").value = "   ";
