@@ -62,7 +62,7 @@
         "member_count": 0,
         "ci_mentions": 0,
         "executable_entrypoints": 1,
-        "source_files": 436
+        "source_files": 445
       }
     },
     {
@@ -107,7 +107,7 @@
         "member_count": 0,
         "ci_mentions": 0,
         "executable_entrypoints": 1,
-        "source_files": 436
+        "source_files": 445
       }
     }
   ],
@@ -157,7 +157,7 @@
       "member_count": 0,
       "ci_mentions": 0,
       "executable_entrypoints": 1,
-      "source_files": 436
+      "source_files": 445
     }
   },
   "commands": [
@@ -294,12 +294,13 @@
     ]
   },
   "freshness": {
-    "source_digest": "fc00db33dec17465f454f5a58376c35cf3693710358c3d792f2c25a18d002252",
+    "source_digest": "8f58b2d9e87b878eab7382cf23bc80019f7808476194aee2b26735d5b13492cc",
     "source_commit": null,
-    "source_file_count": 1976,
+    "source_file_count": 2003,
     "generator": "deterministic"
   },
   "notes": [
+    "If the sandbox denies writes to the broker worktree or shared Git directory, create an independent checkout within an allowed writable root. Use `git clone --no-hardlinks --no-checkout <local-repo> <writable-clone>`, restore the project\u2019s actual `origin` URL in the clone, and create a worktree and `agent/` branch from the verified default-branch commit. In that worktree, run `aethyme broker start --adopt --task \"<task>\" --path <path>` with each planned path. Confirm the session and leases before editing. The clone has its own broker state and may require human approval of its gate policy before submission.",
     "JavaScript unit tests run with `npm run test:unit`; full JavaScript validation runs unit tests and browser E2E with `npm run test:unit && npm run test:e2e`.",
     "The separate Python proxy suite is `uv run --no-project --with-requirements proxy/requirements.txt --with pytest --python 3.11 env PYTHONPATH=proxy pytest tests/proxy -q`.",
     "For local committed-graph verification, use a checksum-verified Aethyme router and engine matching `.aethyme/engine-version`. If the pinned router rejects the active broker database schema, set `AETHYME_BROKER_DB` to a new disposable database for graph commands only. Keep the current broker runtime and database for session operations, and review the refresh plan against the final source commit before applying its exact digest."
@@ -328,7 +329,7 @@
       "generated_paths": 1,
       "dangerous_paths": 2,
       "navigation_recipes": 3,
-      "notes": 3
+      "notes": 4
     },
     "overrides_applied": true,
     "override_source": ".aethyme/overrides/onboarding.json",
