@@ -70,13 +70,14 @@ description: Use when starting work in an unfamiliar repository, when the task a
 
 ## Maintainer Notes
 
+- If the sandbox denies writes to the broker worktree or shared Git directory, create an independent checkout within an allowed writable root. Use `git clone --no-hardlinks --no-checkout <local-repo> <writable-clone>`, restore the project’s actual `origin` URL in the clone, and create a worktree and `agent/` branch from the verified default-branch commit. In that worktree, run `aethyme broker start --adopt --task "<task>" --path <path>` with each planned path. Confirm the session and leases before editing. The clone has its own broker state and may require human approval of its gate policy before submission.
 - JavaScript unit tests run with `npm run test:unit`; full JavaScript validation runs unit tests and browser E2E with `npm run test:unit && npm run test:e2e`.
 - The separate Python proxy suite is `uv run --no-project --with-requirements proxy/requirements.txt --with pytest --python 3.11 env PYTHONPATH=proxy pytest tests/proxy -q`.
 - For local committed-graph verification, use a checksum-verified Aethyme router and engine matching `.aethyme/engine-version`. If the pinned router rejects the active broker database schema, set `AETHYME_BROKER_DB` to a new disposable database for graph commands only. Keep the current broker runtime and database for session operations, and review the refresh plan against the final source commit before applying its exact digest.
 
 ## Freshness
 
-- Source digest: `fc00db33dec17465f454f5a58376c35cf3693710358c3d792f2c25a18d002252`
-- Tracked source files: `1976`
+- Source digest: `8f58b2d9e87b878eab7382cf23bc80019f7808476194aee2b26735d5b13492cc`
+- Tracked source files: `2003`
 - Overrides applied: `True`
 - Sections generated: `repo, workspaces, primary_workspace, commands, areas, entrypoints, caution_zones, generated_paths, dangerous_paths, navigation_recipes, summon, freshness`
