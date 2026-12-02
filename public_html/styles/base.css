@@ -159,6 +159,7 @@ a:hover {
 :where(.prose, .qv__desc) code {
 	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	font-size: var(--fs-code);
+	overflow-wrap: anywhere;
 	background: var(--color-surface-muted);
 	border-radius: var(--radius-sm);
 	padding: var(--space-px) var(--space-1);

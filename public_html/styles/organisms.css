@@ -1774,6 +1774,13 @@
 	color: var(--color-text-muted);
 	font-size: var(--fs-caption);
 }
+.toolpage__freshness {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.toolpage__freshness .icon {
+	flex: none;
+}
 .toolpage__freshness .toolpage__when {
 	color: inherit;
 	font: inherit;
@@ -2475,7 +2482,9 @@ html[dir="rtl"] .recent-table {
 .runs th,
 .runs td {
 	text-align: end;
-	padding: var(--space-2) var(--space-3);
+	padding-block: var(--space-2);
+	padding-inline: clamp(var(--space-1), 2vw, var(--space-3));
+	overflow-wrap: anywhere;
 	border-bottom: var(--border-muted);
 }
 .runs th {
