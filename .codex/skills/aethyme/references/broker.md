@@ -30,6 +30,18 @@ blocked.
    Repeat `--path` for every file or trailing-slash directory known up front.
    The broker validates the whole set first, then creates the session plus
    explicit leases atomically. Omit `--path` only when no target is known yet.
+
+   If sandbox permissions prevent edits in the broker's worktree pool or
+   writes to its shared Git metadata, create a standalone clone under a
+   writable root. Keep its remote pointed at the canonical repository. Verify
+   the intended base against the canonical default branch, create a linked
+   worktree on a unique session branch inside the writable root, then adopt
+   that checkout with the same path leases. A linked worktree of the original
+   checkout still needs write access to the original Git metadata. Check the
+   original broker status and coordinate shared paths before splitting local
+   broker state across clones. Follow the normal push and verification gates
+   from the adopted session.
+
    If `status` shows another session holding leases on the files you plan
    to change, prefer working elsewhere first or say so in your report —
    overlapping edits will conflict at merge time.
