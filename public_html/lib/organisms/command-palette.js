@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { $, $$, esc, wrapTabFocus } from "../core/dom.js";
+import { $, $$, wrapTabFocus } from "../core/dom.js";
 import { fmt, t } from "../core/i18n.js";
 import { navigateTo, parseRoute } from "../core/routing.js";
 import { icon } from "../atoms/icon.js";
@@ -302,6 +302,37 @@ function setPageInert(on) {
 	});
 }
 
+/** @param {CommandItem} item @param {number} index */
+function renderOption(item, index) {
+	const row = document.createElement("li");
+	row.setAttribute("role", "presentation");
+	const button = document.createElement("button");
+	button.type = "button";
+	button.className = "command-palette__item";
+	button.classList.toggle("is-active", index === activeIndex);
+	button.id = optionId(index);
+	button.setAttribute("role", "option");
+	button.setAttribute("aria-selected", String(index === activeIndex));
+	button.tabIndex = -1;
+	button.dataset.commandIndex = String(index);
+	const glyph = document.createElement("span");
+	glyph.className = "command-palette__item-icon";
+	glyph.setAttribute("aria-hidden", "true");
+	glyph.innerHTML = icon(item.iconName);
+	const text = document.createElement("span");
+	text.className = "command-palette__item-text";
+	const title = document.createElement("span");
+	title.className = "command-palette__item-title";
+	title.textContent = item.title;
+	const description = document.createElement("span");
+	description.className = "command-palette__item-desc";
+	description.textContent = item.description;
+	text.append(title, description);
+	button.append(glyph, text);
+	row.append(button);
+	return row;
+}
+
 function render() {
 	const field = input();
 	const results = list();
@@ -319,19 +350,7 @@ function render() {
 		if (live) live.textContent = t("commandPalette.noResults", "No matching actions");
 		return;
 	}
-	results.innerHTML = currentItems
-		.map(
-			(item, index) => `<li role="presentation">
-				<button class="command-palette__item${index === activeIndex ? " is-active" : ""}" id="${optionId(index)}" type="button" role="option" aria-selected="${index === activeIndex}" tabindex="-1" data-command-index="${index}">
-					<span class="command-palette__item-icon" aria-hidden="true">${icon(item.iconName)}</span>
-					<span class="command-palette__item-text">
-						<span class="command-palette__item-title">${esc(item.title)}</span>
-						<span class="command-palette__item-desc">${esc(item.description)}</span>
-					</span>
-				</button>
-			</li>`
-		)
-		.join("");
+	results.replaceChildren(...currentItems.map((item, index) => renderOption(item, index)));
 	if (live) {
 		live.textContent = t(
 			"commandPalette.resultCount",

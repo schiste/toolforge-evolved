@@ -34,7 +34,7 @@ test("people preview displays only up to four public people or accounts with a q
 	assert.match(html, /Grace &amp; company/);
 	assert.match(html, /href="\/people\?q=Ada\+%26\+friends"/);
 	assert.equal((html.match(/<li>/g) || []).length, 4);
-	assert.doesNotMatch(html, /Unshown profile|Related tool|Unresolved attribution|<script>/);
+	assert.doesNotMatch(html, /Unshown profile|Related tool|Unresolved attribution|<script>/i);
 });
 
 test("people preview skips blank queries and distinguishes no matches from an unavailable directory", async () => {

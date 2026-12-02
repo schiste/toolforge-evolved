@@ -979,9 +979,9 @@ test("global search keeps published AI skills visible when the tool index is dow
 			: null
 	);
 	const result = await search.viewSearch();
-	document.body.innerHTML = result.html;
-	assert.equal(document.querySelector("h1").textContent, "Search results");
-	const section = document.querySelector('[aria-labelledby="search-skill-results"]');
+	const rendered = new DOMParser().parseFromString(result.html, "text/html");
+	assert.equal(rendered.querySelector("h1").textContent, "Search results");
+	const section = rendered.querySelector('[aria-labelledby="search-skill-results"]');
 	assert.ok(section.textContent.includes("lookup"));
 	assert.equal(
 		section.querySelector('a[href="/search?artifact_type=skill&q=fuzaheado"]').getAttribute("href"),
@@ -1007,9 +1007,9 @@ test("skill cards and detail credit the upstream name, GitHub spelling and verif
 			url.includes("artifact_id") ? attributed : { count: 1, results: [attributed] }
 		);
 		const result = await search.viewSearch();
-		document.body.innerHTML = result.html;
-		assert.equal(document.querySelector('a[href="/people/public-id"]').textContent, "Andrew <Lih>");
-		assert.equal(document.querySelector('a[href="https://github.com/fuzheado"]').textContent, "@fuzheado");
+		const rendered = new DOMParser().parseFromString(result.html, "text/html");
+		assert.equal(rendered.querySelector('a[href="/people/public-id"]').textContent, "Andrew <Lih>");
+		assert.equal(rendered.querySelector('a[href="https://github.com/fuzheado"]').textContent, "@fuzheado");
 	}
 });
 
@@ -1027,7 +1027,9 @@ test("navigation preserves selected filters while facets load", async () => {
 		path === "/search/facets/" ? new Promise(() => {}) : Promise.resolve({ count: 0, results: [] })
 	);
 	const result = await search.viewSearch();
-	document.body.innerHTML = result.html;
+	document.body.innerHTML = `<aside class="facets"><form data-facet-q><input id="facet-q" value="wiki"></form>
+		<input type="checkbox" data-status="active" checked><input type="checkbox" data-status="experimental" checked><input type="checkbox" data-status="deprecated" checked>
+		<div data-facet-groups></div></aside><select id="sort"><option value="name">Name</option></select><select id="page-size"><option>21</option></select><nav class="pager"></nav>`;
 	result.mount();
 	document.querySelector("#sort").value = "name";
 	document.querySelector("#sort").dispatchEvent(new Event("change"));

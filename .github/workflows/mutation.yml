@@ -143,7 +143,7 @@ jobs:
                       scope: "public_html/lib/organisms/**/*.js,!public_html/lib/organisms/force-graph.js,!public_html/lib/organisms/quickview.js"
                       floor: "42"
                     - name: views-a
-                      scope: "public_html/views/home.js,public_html/views/search.js,public_html/views/tool.js"
+                      scope: "public_html/views/home.js,public_html/views/search.js,public_html/views/search-people.js,public_html/views/tool.js"
                       floor: "68"
                     - name: views-b
                       scope: "public_html/views/lists.js,public_html/views/toolforms.js"
