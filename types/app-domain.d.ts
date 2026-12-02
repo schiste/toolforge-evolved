@@ -108,7 +108,18 @@ interface CatalogSkillArtifact {
 			root: string;
 			entrypoint: string;
 			frontmatter: Record<string, unknown>;
-			resources: Array<{ uri: string; size: number; digest: string }>;
+			resources: Array<{
+				uri: string;
+				size: number;
+				digest: string;
+				_meta?: {
+					"org.toolforge.toolhub-evolved/attribution"?: {
+						author?: Array<{ name: string }>;
+						source?: string;
+						licenseUrl?: string;
+					};
+				};
+			}>;
 		};
 		mcp: { resource_uri: string; ready: boolean };
 	};
