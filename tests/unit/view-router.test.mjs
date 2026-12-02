@@ -444,6 +444,13 @@ test("dispatch a STATIC slug → viewStatic; an unknown slug → viewNotFound", 
 	assert.equal(staticViews.viewNotFound.mock.calls.length, 1);
 });
 
+test.each(["/constructor", "/toString", "/__proto__"])(
+	"dispatch treats an inherited object property at %s as an unknown route",
+	async (path) => {
+		assert.deepEqual(await at(path), { tag: "notfound" });
+	}
+);
+
 /* ---- requireSignIn / setSignInFallback -------------------------------- */
 
 test("requireSignIn runs the view when signed in, else the fallback with title/lead", async () => {
@@ -765,6 +772,50 @@ test("render: waits for declared route styles before committing the view", async
 	link.dispatchEvent(new Event("load"));
 	await p;
 	assert.match(viewEl.innerHTML, /API docs/);
+});
+
+test.each(["error", "timeout"])("render: requests a fresh stylesheet after a load %s", async (failure) => {
+	vi.useFakeTimers();
+	const href = `data:text/css,.route-retry-${failure}{}`;
+	const selector = `link[data-route-style][href="${href}"]`;
+	try {
+		document.body.innerHTML = '<main id="view" aria-busy="false"></main>';
+		window.history.replaceState({}, "", "/api-docs");
+		staticViews.viewApiDocs.mockReturnValue({
+			title: "API docs — Toolhub",
+			html: "<div><h1>API docs</h1></div>",
+			styles: [href]
+		});
+
+		const firstRender = router.render();
+		await flushUntil(() => document.querySelector(selector));
+		const firstLink = document.querySelector(selector);
+		assert.ok(firstLink);
+		vi.spyOn(firstLink, "sheet", "get").mockReturnValue(null);
+		if (failure === "error") firstLink.dispatchEvent(new Event("error"));
+		else vi.advanceTimersByTime(2000);
+		await firstRender;
+		assert.match(document.querySelector("#view").innerHTML, /API docs/);
+		assert.equal(firstLink.isConnected, true);
+
+		const retryRender = router.render();
+		assert.ok(await flushUntil(() => document.querySelector(selector) !== firstLink));
+		const retryLink = document.querySelector(selector);
+		assert.ok(retryLink);
+		assert.equal(firstLink.isConnected, false);
+
+		const parallelRender = router.render();
+		await flushModuleLoad();
+		assert.equal(document.querySelectorAll(selector).length, 1);
+		retryLink.dispatchEvent(new Event("load"));
+		await Promise.all([retryRender, parallelRender]);
+
+		await router.render();
+		assert.equal(document.querySelector(selector), retryLink);
+	} finally {
+		document.querySelector(selector)?.remove();
+		vi.useRealTimers();
+	}
 });
 
 test("render: a dispatch failure commits the error page", async () => {
