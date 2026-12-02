@@ -3,8 +3,8 @@
   "available": true,
   "source_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
   "indexed_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
-  "source_tree_sha256": "5ac6008c3e138e3df0cc6ad5c60ff539a33d643347292b6ce5df544544316097",
-  "indexed_tree_sha256": "5ac6008c3e138e3df0cc6ad5c60ff539a33d643347292b6ce5df544544316097",
+  "source_tree_sha256": "1e188be64d00d7e3d717896c1d96d24d933f46355059afa02dbb21abb208fb0f",
+  "indexed_tree_sha256": "1e188be64d00d7e3d717896c1d96d24d933f46355059afa02dbb21abb208fb0f",
   "engine_version": "0.8.26",
   "coverage_mode": "partial",
   "safe_to_use": false,
@@ -22,19 +22,19 @@
     "excluded": 12
   },
   "bytes": {
-    "discovered": 11005249,
-    "eligible": 10830514,
-    "parsed": 8615092,
+    "discovered": 11010510,
+    "eligible": 10835775,
+    "parsed": 8617111,
     "partial": 0,
     "unsupported": 40399,
-    "non_code": 2175023,
+    "non_code": 2178265,
     "excluded": 174735,
-    "source_read": 10525149
+    "source_read": 10530410
   },
   "by_language": {
     "javascript": {
       "files": 224,
-      "bytes": 2771189,
+      "bytes": 2772663,
       "parsed": 224,
       "partial": 0,
       "unsupported": 0,
@@ -43,7 +43,7 @@
     },
     "json": {
       "files": 23,
-      "bytes": 878401,
+      "bytes": 880474,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -52,7 +52,7 @@
     },
     "markdown": {
       "files": 52,
-      "bytes": 930729,
+      "bytes": 931898,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -79,7 +79,7 @@
     },
     "python": {
       "files": 337,
-      "bytes": 5835134,
+      "bytes": 5835679,
       "parsed": 337,
       "partial": 0,
       "unsupported": 0,
@@ -126,7 +126,7 @@
   "by_parser": {
     "none": {
       "files": 111,
-      "bytes": 2175023,
+      "bytes": 2178265,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -135,7 +135,7 @@
     },
     "oxc_parser": {
       "files": 226,
-      "bytes": 2779958,
+      "bytes": 2781432,
       "parsed": 226,
       "partial": 0,
       "unsupported": 0,
@@ -144,7 +144,7 @@
     },
     "ruff_python_parser": {
       "files": 337,
-      "bytes": 5835134,
+      "bytes": 5835679,
       "parsed": 337,
       "partial": 0,
       "unsupported": 0,
@@ -173,28 +173,28 @@
     "doc_section": 725,
     "file": 570,
     "function": 7970,
-    "global_variable": 2838,
+    "global_variable": 2843,
     "interface": 16,
     "method": 356,
     "non_code_file": 111,
     "proxy_surface": 158,
     "route_surface": 3,
     "type_alias": 1,
-    "unresolved_symbol": 41637
+    "unresolved_symbol": 41642
   },
   "node_counts_by_category": {
     "callable": 8326,
     "container": 681,
     "non_code": 2425,
-    "partial_knowledge": 41637,
-    "sub_symbol": 2838,
+    "partial_knowledge": 41642,
+    "sub_symbol": 2843,
     "surface_flow_node": 4851,
     "type_defining": 334
   },
   "edge_counts_by_kind": {
     "authorizes": 13,
-    "calls": 35125,
-    "contains": 13567,
+    "calls": 35130,
+    "contains": 13572,
     "defines": 356,
     "documents": 369,
     "exposes": 3,
@@ -208,11 +208,11 @@
     "validates_credential": 4253
   },
   "edge_counts_by_category": {
-    "behavioral": 35125,
+    "behavioral": 35130,
     "documentation": 369,
-    "structural": 20435,
+    "structural": 20440,
     "surface_flow_edge": 9077,
     "test": 2939
   },
-  "unit_count": 16407
+  "unit_count": 16412
 }
