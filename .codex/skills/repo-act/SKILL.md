@@ -25,6 +25,11 @@ description: Use after repo-onboarding or Explore when moving from orientation i
 - Re-run lint/build only after the focused validation passes.
 - Document any override-based maintainer note that affected the change plan.
 
+## Updating a Published Pull Request
+
+- Check the default branch's GitHub protection before updating a behind PR. For linear history, rebase or cherry-pick onto the current default branch in an isolated checkout. Check that `git rev-list --merges <default-sha>..HEAD` is empty. Preserve the published tip and get explicit authorization before replacing it with an exact force-with-lease.
+- Confirm that `broker submit` reports the published head and that its verified tree matches `git rev-parse HEAD^{tree}` in the candidate checkout. Compare the checked head with GitHub again before asking for exact release approval.
+
 ## Useful Commands
 
 - `fast_test`: `npm run test:unit`
