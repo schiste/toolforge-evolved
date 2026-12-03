@@ -179,6 +179,14 @@ test("toolCard links tools and tags but leaves unresolved owner labels as text",
 	assert.ok(html.includes('class="tag" href="/search?keywords__term=alpha"'));
 });
 
+test("toolCard counts distinct keywords before applying the tag limit", () => {
+	const html = toolCard({ ...base, keywords: ["alpha", "alpha", "beta", "gamma", "gamma"] });
+	assert.equal(html.match(/keywords__term=alpha/g)?.length, 1);
+	assert.ok(html.includes("keywords__term=beta"));
+	assert.ok(!html.includes("keywords__term=gamma"));
+	assert.ok(html.includes('class="tag tag--more">+1</span>'));
+});
+
 test("toolCard discloses every linked author without overflowing the byline", () => {
 	const html = toolCard({
 		...base,
