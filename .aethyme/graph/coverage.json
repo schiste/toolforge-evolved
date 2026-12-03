@@ -3,8 +3,8 @@
   "available": true,
   "source_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
   "indexed_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
-  "source_tree_sha256": "fb2391cd363ee7bf24a99d3ce396d6d84eda6832219a883c7a4617003035b333",
-  "indexed_tree_sha256": "fb2391cd363ee7bf24a99d3ce396d6d84eda6832219a883c7a4617003035b333",
+  "source_tree_sha256": "97ace5d4e0a39abe86316cb0f66eda442ba5a39b731edfde459b8d45ac2d5eb2",
+  "indexed_tree_sha256": "97ace5d4e0a39abe86316cb0f66eda442ba5a39b731edfde459b8d45ac2d5eb2",
   "engine_version": "0.8.26",
   "coverage_mode": "partial",
   "safe_to_use": false,
@@ -22,14 +22,14 @@
     "excluded": 12
   },
   "bytes": {
-    "discovered": 11050843,
-    "eligible": 10876108,
+    "discovered": 11051465,
+    "eligible": 10876730,
     "parsed": 8655004,
     "partial": 0,
     "unsupported": 40573,
-    "non_code": 2180531,
+    "non_code": 2181153,
     "excluded": 174735,
-    "source_read": 10570520
+    "source_read": 10571142
   },
   "by_language": {
     "javascript": {
@@ -52,7 +52,7 @@
     },
     "markdown": {
       "files": 52,
-      "bytes": 931920,
+      "bytes": 932542,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -126,7 +126,7 @@
   "by_parser": {
     "none": {
       "files": 111,
-      "bytes": 2180531,
+      "bytes": 2181153,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -170,7 +170,7 @@
     "class": 317,
     "config_value": 1700,
     "credential_operation": 468,
-    "doc_section": 725,
+    "doc_section": 726,
     "file": 572,
     "function": 7992,
     "global_variable": 2847,
@@ -185,7 +185,7 @@
   "node_counts_by_category": {
     "callable": 8348,
     "container": 683,
-    "non_code": 2425,
+    "non_code": 2426,
     "partial_knowledge": 41844,
     "sub_symbol": 2847,
     "surface_flow_node": 4868,
@@ -194,9 +194,9 @@
   "edge_counts_by_kind": {
     "authorizes": 13,
     "calls": 35310,
-    "contains": 13598,
+    "contains": 13599,
     "defines": 356,
-    "documents": 369,
+    "documents": 370,
     "exposes": 3,
     "forwards_to": 158,
     "imports": 6534,
@@ -209,8 +209,8 @@
   },
   "edge_counts_by_category": {
     "behavioral": 35310,
-    "documentation": 369,
-    "structural": 20488,
+    "documentation": 370,
+    "structural": 20489,
     "surface_flow_edge": 9107,
     "test": 2943
   },
