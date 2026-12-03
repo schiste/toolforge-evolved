@@ -2,6 +2,7 @@
 """Tests for the resumable official Toolhub account projection."""
 
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -55,6 +56,31 @@ def test_listing_page_requests_stable_id_order_and_validates_shape(monkeypatch):
         monkeypatch.setattr(toolhub, "public_api_get", lambda *_args, value=payload, **_kwargs: value)
         with pytest.raises(account_sync.AccountSyncError):
             account_sync.listing_page(1, 100)
+
+
+def test_account_sync_defers_to_the_people_reconciliation_lock(monkeypatch):
+    attempted_locks = []
+
+    @contextmanager
+    def advisory_lock(name):
+        attempted_locks.append(name)
+        yield name != "toolhub-evolved:people-reconcile"
+
+    def unexpected_listing(*_args):
+        pytest.fail("The account sync started while a people writer held the lock")
+
+    monkeypatch.setattr(db, "advisory_lock", advisory_lock)
+    monkeypatch.setattr(account_sync, "listing_page", unexpected_listing)
+
+    assert account_sync.run_complete() == {
+        "status": "locked",
+        "pages": 0,
+        "records": 0,
+        "completed": False,
+    }
+    assert attempted_locks == ["toolhub-evolved:people-reconcile"]
+    with db.session_scope() as session:
+        assert session.get(ToolhubAccountSyncState, account_sync.STATE_KEY) is None
 
 
 def test_sync_resumes_pages_and_materializes_official_identity_fields(monkeypatch):

@@ -34,7 +34,9 @@ MAX_COMPLETE_PAGES = 100
 STATUS_IDLE = "idle"
 STATUS_RUNNING = "running"
 STATUS_ERROR = "error"
-LOCK_NAME = "toolhub-evolved-account-sync"
+# Each page can write person identifiers. Use the same lock as the other
+# people workers while keeping the generation cursor under one lock.
+LOCK_NAME = f"{job_runner.LOCK_PREFIX}people-reconcile"
 
 
 class AccountSyncError(RuntimeError):
