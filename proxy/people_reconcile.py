@@ -132,6 +132,7 @@ def _timed(into: dict[str, float], name: str) -> Iterator[None]:
     try:
         yield
     finally:
+        into.pop(name, None)
         into[name] = round(time.monotonic() - started, 1)
 
 
@@ -161,7 +162,7 @@ def _publish_user_space(phase_seconds: dict[str, float]) -> dict[str, int]:
         return wikimedia_user_reconciliation.synchronize(session)
 
 
-def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one branch per mode, and the modes are the CLI
+def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one branch per mode, and the modes are the CLI
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--apply",
@@ -318,9 +319,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one branch per m
         if deferred_refreshes:
             # Reported only when there were any, and reported even when they
             # failed: `requested` above `refreshed` is the queue quietly ageing.
-            summary["conflictRefreshes"] = people_reconcile.refresh_conflicts_seen(
-                deferred_refreshes, run_id=summary["runId"]
-            )
+            with _timed(phase_seconds, "conflictRefresh"):
+                summary["conflictRefreshes"] = people_reconcile.refresh_conflicts_seen(
+                    deferred_refreshes, run_id=summary["runId"]
+                )
         if local_summary is not None:
             summary["toolsRebuilt"] = local_summary["toolsRebuilt"]
             summary["localPhase"] = local_summary
@@ -331,20 +333,29 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one branch per m
     # with their retry state and are reported as `failed`. The sweep ran, so it
     # must not count toward the guard's breaker -- this is the job whose
     # ten-day outage the breaker and lock work came from.
-    return job_runner.run_job(
-        "people-reconcile",
-        body,
-        lock=True,
-        lock_wait_seconds=_lock_wait_seconds(args),
-        before_lock=prefetch_remote_batches if args.identities_only else None,
-        # Same idempotence as the disconnect retry above, for the other way
-        # ToolsDB ends a long pass: a row lock this run waited out.
-        retry_on_lock_timeout=_lock_retry_deadline_seconds(args),
-        # Every mode here re-decides from present evidence and writes in one
-        # transaction, so a run that lost its connection left nothing behind and
-        # a second attempt reaches the same state the first would have.
-        retry_on_disconnect=True,
-    )
+    retry_budget = _lock_retry_deadline_seconds(args)
+    try:
+        return job_runner.run_job(
+            "people-reconcile",
+            body,
+            lock=True,
+            lock_wait_seconds=_lock_wait_seconds(args),
+            before_lock=prefetch_remote_batches if args.identities_only else None,
+            # Same idempotence as the disconnect retry above, for the other way
+            # ToolsDB ends a long pass: a row lock this run waited out.
+            retry_on_lock_timeout=retry_budget,
+            # Every mode here re-decides from present evidence and writes in one
+            # transaction, so a run that lost its connection left nothing behind and
+            # a second attempt reaches the same state the first would have.
+            retry_on_disconnect=True,
+            disconnect_retry_budget_seconds=retry_budget if args.identities_only else None,
+        )
+    except Exception as error:
+        if args.identities_only:
+            job_runner.publish_failure(
+                MODE_JOB_NAMES["identities_only"], next(reversed(phase_seconds), "setup-or-lock"), error
+            )
+        raise
 
 
 if __name__ == "__main__":  # pragma: no cover - operator entrypoint

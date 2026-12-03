@@ -1067,3 +1067,45 @@ def test_the_margin_never_makes_a_short_timeout_negative():
     assert job_runner.LOCK_RETRY_MARGIN_SECONDS > 0
     # max(0, ...) is the guard; assert the arithmetic it protects against.
     assert (60 - job_runner.LOCK_RETRY_MARGIN_SECONDS) // job_runner.LOCK_RETRY_BUDGET_FRACTION < 0
+
+
+def test_identity_reconciler_reports_a_failed_remote_phase_without_exception_text(monkeypatch, tmp_path):
+    import people_reconcile as entrypoint
+
+    handoff = tmp_path / "summary.json"
+    monkeypatch.setenv("TOOLHUB_JOB_SUMMARY_FILE", str(handoff))
+
+    def fail(**_kwargs):
+        raise RuntimeError("internal request detail")
+
+    monkeypatch.setattr(entrypoint.people_reconcile, "resolve_remote_batches", fail)
+    with pytest.raises(RuntimeError, match="internal request detail"):
+        entrypoint.main(["--identities-only"])
+
+    assert json.loads(handoff.read_text()) == {
+        "status": "failed",
+        "failurePhase": "remote",
+        "failureCategory": "unexpected",
+    }
+
+
+def test_identity_reconciler_does_not_retry_late_disconnect(monkeypatch, tmp_path):
+    import people_reconcile as entrypoint
+
+    handoff = tmp_path / "summary.json"
+    monkeypatch.setenv("TOOLHUB_JOB_SUMMARY_FILE", str(handoff))
+    monkeypatch.setattr(entrypoint, "_lock_retry_deadline_seconds", lambda _args: 10)
+    readings = iter([100.0, 111.0])
+    monkeypatch.setattr(job_runner.time, "monotonic", lambda: next(readings))
+    attempts = []
+
+    def fail(*_args, **_kwargs):
+        attempts.append(1)
+        raise _disconnect()
+
+    monkeypatch.setattr(job_runner, "_run_once", fail)
+    with pytest.raises(DBAPIError):
+        entrypoint.main(["--identities-only"])
+
+    assert attempts == [1]
+    assert json.loads(handoff.read_text())["failureCategory"] == "database-disconnected"

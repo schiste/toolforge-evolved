@@ -139,6 +139,24 @@ def publish_summary(name: str, summary: object) -> None:
         pathlib.Path(handoff).write_text(json.dumps(summary, sort_keys=True), encoding="utf-8")
 
 
+def publish_failure(name: str, phase: str, error: Exception) -> None:
+    """Hand off allowlisted failure metadata without masking the original error.
+
+    Worker summaries are public. Exception messages may contain SQL values,
+    request details or credentials; only classify the failure here.
+    """
+    category = "unexpected"
+    if isinstance(error, DBAPIError):
+        if error.connection_invalidated:
+            category = "database-disconnected"
+        elif db.is_transient_lock_error(error):
+            category = "database-lock"
+        else:
+            category = "database-error"
+    with contextlib.suppress(OSError):
+        publish_summary(name, {"status": "failed", "failurePhase": phase, "failureCategory": category})
+
+
 def _run_once(
     name: str,
     body: Callable[[], Any],
@@ -218,6 +236,7 @@ def run_job(  # noqa: PLR0913 - one keyword per job-shape difference, which is t
     lock: bool = False,
     lock_wait_seconds: int = 0,
     retry_on_disconnect: bool = False,
+    disconnect_retry_budget_seconds: int | None = None,
     retry_on_lock_timeout: int = 0,
     before_lock: Callable[[], None] | None = None,
 ) -> int:
@@ -252,7 +271,9 @@ def run_job(  # noqa: PLR0913 - one keyword per job-shape difference, which is t
     03:43 on 2026-08-18 that way, each leaving its guard lock to be reclaimed
     an hour later. It is opt-in because a second run is only safe for a body
     that is idempotent -- a job that has already sent mail or called a remote
-    write must not repeat it.
+    write must not repeat it. A scheduled caller can pass a
+    ``disconnect_retry_budget_seconds`` to decline a retry when there is too
+    little time left to finish before the scheduler kills the worker.
 
     The retry re-enters through the lock rather than resuming inside it. A
     dropped connection releases the locks it held, so continuing would run
@@ -272,13 +293,17 @@ def run_job(  # noqa: PLR0913 - one keyword per job-shape difference, which is t
     # knows which it is: run_job takes the lock itself, so it is the one place
     # that can say so without every entrypoint repeating it.
     configure(takes_lock=lock)
-    # Only the lock budget needs the clock, and reading it unconditionally would
-    # make every other caller pay for a feature it did not ask for.
-    started = time.monotonic() if retry_on_lock_timeout else 0.0
+    budgeted = retry_on_lock_timeout or disconnect_retry_budget_seconds is not None
+    started = time.monotonic() if budgeted else 0.0
     try:
         return _run_once(name, body, lock=lock, lock_wait_seconds=lock_wait_seconds, before_lock=before_lock)
     except DBAPIError as exc:
         if retry_on_disconnect and exc.connection_invalidated:
+            if disconnect_retry_budget_seconds is not None and (
+                time.monotonic() - started >= disconnect_retry_budget_seconds
+            ):
+                sys.stderr.write(f"{name}: database connection lost after retry budget; not retrying\n")
+                raise
             # Every pooled connection to a server that closed one is suspect, so
             # the retry starts from an empty pool rather than the next dead checkout.
             sys.stderr.write(f"{name}: database connection lost mid-run; retrying once\n")
