@@ -399,11 +399,12 @@ function mountForm(root, entry, identity) {
 		} catch {
 			footer.focus();
 			footer.select();
-			if (result)
+			if (result) {
 				result.textContent = t(
 					"toolinfoGenerator.footerCopyFailed",
 					"Use your device’s copy command to copy the selected HTML."
 				);
+			}
 		}
 	});
 	form.querySelector("[data-toolinfo-download]")?.addEventListener("click", () => {
