@@ -50,6 +50,14 @@ backend lifecycle through `/v1/write/*`; when Toolhub rejects a supported
 draftable write, Evolved stores a local fallback with Toolhub validation details
 so the user's work is not lost.
 
+To generate repository metadata, sign in and open [My tools](https://toolhub-evolved.toolforge.org/my-tools).
+Choose a tool or Toolforge project under **Create repository toolinfo.json**,
+fill the required fields, and download the validated file. Commit it to your
+repository and register its public raw URL in My tools. Copy the generated
+**Website footer (HTML)** into your site to link readers to the catalog entry
+after it is published. For example, the footer for **Example** links to
+`https://toolhub-evolved.toolforge.org/tools/toolforge-example`.
+
 Maintainers can also run deterministic source-code analysis from `/my-tools` or
 from the CLI:
 

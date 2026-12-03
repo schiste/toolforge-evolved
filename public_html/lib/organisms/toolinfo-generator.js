@@ -2,6 +2,7 @@
 // cspell:ignore openhub
 import { $, $$, esc } from "../core/dom.js";
 import { t } from "../core/i18n.js";
+import { toolHref } from "../core/routing.js";
 import {
 	TOOLINFO_DATA_MODEL_URL,
 	TOOLINFO_SCHEMA_URL,
@@ -263,6 +264,15 @@ function formHtml(entry, identity) {
 			<p class="at__result" data-toolinfo-result aria-live="polite"></p>
 			<p class="le__hint">${t("toolinfoGenerator.schemaLinks", "Reference:")} <a href="${TOOLINFO_DATA_MODEL_URL}" target="_blank" rel="noopener">${t("toolinfoGenerator.dataModel", "Toolhub data model")}</a> · <a href="${TOOLINFO_SCHEMA_URL}" target="_blank" rel="noopener">${t("toolinfoGenerator.schemaDefinition", "schema 1.2.2 definition")}</a></p>
 		</div>
+		<div class="toolinfo-generator__output">
+			<label class="le__label" for="toolinfo-footer">
+				${t("toolinfoGenerator.footer", "Website footer (HTML)")}
+				<span class="le__hint" id="toolinfo-footer-hint">${t("toolinfoGenerator.footerHint", "Paste this HTML into your project website. The link opens your catalog entry after it is published.")}</span>
+				<textarea class="le__input toolinfo-generator__preview" id="toolinfo-footer" data-toolinfo-footer rows="3" readonly spellcheck="false" aria-describedby="toolinfo-footer-hint"></textarea>
+			</label>
+			${button(t("toolinfoGenerator.copyFooter", "Copy footer"), { variant: "outline", type: "button", attrs: "data-toolinfo-copy-footer" })}
+			<p class="at__result" data-toolinfo-footer-result aria-live="polite"></p>
+		</div>
 	</form>`;
 }
 
@@ -336,11 +346,17 @@ function collect(form, entry, identity) {
 function mountForm(root, entry, identity) {
 	const form = /** @type {HTMLFormElement | null} */ (root.querySelector("[data-toolinfo-form]"));
 	if (!form) return;
+	const footer = /** @type {HTMLTextAreaElement | null} */ (form.querySelector("[data-toolinfo-footer]"));
 	const refresh = () => {
 		const record = collect(form, entry, identity);
 		const errors = validateToolinfo(record, { projectName: entry.projectName });
 		const preview = /** @type {HTMLTextAreaElement | null} */ (form.querySelector("[data-toolinfo-preview]"));
 		if (preview) preview.value = toolinfoJson(record);
+		if (footer) {
+			const url = `https://toolhub-evolved.toolforge.org${toolHref(record.name)}`;
+			const label = t("toolinfoGenerator.footerLink", "Find $1 on Toolhub Evolved", record.title);
+			footer.value = errors.length === 0 ? `<footer>\n  <a href="${esc(url)}">${esc(label)}</a>\n</footer>` : "";
+		}
 		const validation = form.querySelector("[data-toolinfo-validation]");
 		if (validation) {
 			validation.innerHTML =
@@ -348,7 +364,7 @@ function mountForm(root, entry, identity) {
 					? `<strong>${t("toolinfoGenerator.fixErrors", "Fix these fields before publishing:")}</strong><ul>${errors.map((error) => `<li>${esc(error)}</li>`).join("")}</ul>`
 					: `<span class="sync-badge sync-badge--review-approved">${t("toolinfoGenerator.valid", "Valid for schema 1.2.2")}</span>`;
 		}
-		for (const action of $$("[data-toolinfo-copy], [data-toolinfo-download]", form)) {
+		for (const action of $$("[data-toolinfo-copy], [data-toolinfo-download], [data-toolinfo-copy-footer]", form)) {
 			/** @type {HTMLButtonElement} */ (action).disabled = errors.length > 0;
 		}
 		return { record, errors };
@@ -373,6 +389,22 @@ function mountForm(root, entry, identity) {
 		await navigator.clipboard.writeText(toolinfoJson(record));
 		const result = form.querySelector("[data-toolinfo-result]");
 		if (result) result.textContent = t("toolinfoGenerator.copied", "toolinfo.json copied.");
+	});
+	form.querySelector("[data-toolinfo-copy-footer]")?.addEventListener("click", async () => {
+		if (!footer?.value) return;
+		const result = form.querySelector("[data-toolinfo-footer-result]");
+		try {
+			await navigator.clipboard.writeText(footer.value);
+			if (result) result.textContent = t("toolinfoGenerator.footerCopied", "Website footer copied.");
+		} catch {
+			footer.focus();
+			footer.select();
+			if (result)
+				result.textContent = t(
+					"toolinfoGenerator.footerCopyFailed",
+					"Use your device’s copy command to copy the selected HTML."
+				);
+		}
 	});
 	form.querySelector("[data-toolinfo-download]")?.addEventListener("click", () => {
 		const { record, errors } = refresh();

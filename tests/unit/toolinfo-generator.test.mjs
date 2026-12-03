@@ -77,10 +77,24 @@ test("workspace renders every core field, prefills identity, validates, copies, 
 	await Promise.resolve();
 	assert.match(writeText.mock.calls[0][0], /"wiki_username": "AdaWiki"/);
 
+	const title = document.querySelector('[data-toolinfo-field="title"]');
+	title.value = "Example < & >";
+	title.dispatchEvent(new Event("input", { bubbles: true }));
+	const footer = document.querySelector("[data-toolinfo-footer]");
+	const copyFooter = document.querySelector("[data-toolinfo-copy-footer]");
+	assert.match(footer.value, /<footer>/);
+	assert.match(footer.value, /href="https:\/\/toolhub-evolved\.toolforge\.org\/tools\/toolforge-example"/);
+	assert.match(footer.value, /Example &lt; &amp; &gt;/);
+	copyFooter.click();
+	await Promise.resolve();
+	assert.equal(writeText.mock.calls[1][0], footer.value);
+
 	const description = document.querySelector('[data-toolinfo-field="description"]');
 	description.value = "";
 	description.dispatchEvent(new Event("input", { bubbles: true }));
 	assert.equal(document.querySelector("[data-toolinfo-copy]").disabled, true);
+	assert.equal(copyFooter.disabled, true);
+	assert.equal(footer.value, "");
 	assert.match(document.querySelector("[data-toolinfo-validation]").textContent, /description is required/);
 
 	document.querySelector("[data-toolinfo-reset]").click();
