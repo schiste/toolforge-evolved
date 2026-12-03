@@ -9,7 +9,7 @@ import {
 	localToolBase,
 	normalizeTool
 } from "../lib/core/api.js";
-import { navigateTo } from "../lib/core/routing.js";
+import { navigateTo, skillsCatalogHref } from "../lib/core/routing.js";
 import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, resolvePageSize } from "../lib/core/paging.js";
 import { attachEndorsements, attachEvolvedSummaries, completeness, rankFitsFirst } from "../lib/core/signals.js";
 import { button } from "../lib/atoms/button.js";
@@ -17,7 +17,7 @@ import { FACET_GROUPS, renderFacetGroup } from "../lib/molecules/facet-group.js"
 import { renderPager } from "../lib/molecules/pager.js";
 import { toolCard } from "../lib/organisms/tool-card.js";
 import { searchPeoplePreview } from "./search-people.js";
-import { searchSkillsPreview, skillsCatalogHref, viewSkillsCatalog } from "./skills.js";
+import { searchSkillsPreview, viewSkillsCatalog } from "./skills.js";
 
 /*
  * Every box in the Status group reads the same way: ticked means "include these

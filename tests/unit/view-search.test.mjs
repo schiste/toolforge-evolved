@@ -50,7 +50,7 @@ const S = {
 	default: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
-		<p><a href="/search?artifact_type=skill">Browse AI skills</a></p>
+		<p><a href="/skills">Browse AI skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
@@ -141,7 +141,7 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 	empty: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
-		<p><a href="/search?artifact_type=skill">Browse AI skills</a></p>
+		<p><a href="/skills">Browse AI skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
@@ -170,7 +170,7 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 	status: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
-		<p><a href="/search?artifact_type=skill">Browse AI skills</a></p>
+		<p><a href="/skills">Browse AI skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
@@ -261,7 +261,7 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 	status_none: `
 	<div class="container page">
 		<h1 class="page__title">Browse tools</h1>
-		<p><a href="/search?artifact_type=skill">Browse AI skills</a></p>
+		<p><a href="/skills">Browse AI skills</a></p>
 		<div class="browse">
 			<aside class="facets" aria-label="Filters">
 				<form data-facet-q role="search">
@@ -399,14 +399,12 @@ test("browse skills searches independently, preserves search and pagination, and
 	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/catalog/artifacts/?artifact_type=skill&q=lookup&page=2");
 	assert.equal(h.apiGet.mock.calls.length, 0);
 	assert.match(result.html, /<h1 class="page__title">Browse AI skills<\/h1>/);
-	assert.ok(
-		result.html.includes('href="/search?artifact_type=skill&amp;q=lookup&amp;artifact_id=skill%3Aexample%2Flookup"')
-	);
+	assert.ok(result.html.includes('href="/skills?q=lookup&amp;artifact_id=skill%3Aexample%2Flookup"'));
 	assert.match(result.html, /Find tools &lt;safely&gt;/);
-	assert.match(result.html, /<input type="hidden" name="artifact_type" value="skill">/);
+	assert.match(result.html, /<form method="get" action="\/skills"/);
 	assert.deepEqual(
 		[...result.html.matchAll(/<a class="pager__btn" href="([^"]+)"/g)].map(([, href]) => href),
-		["/search?artifact_type=skill&amp;q=lookup", "/search?artifact_type=skill&amp;q=lookup&amp;page=3"]
+		["/skills?q=lookup", "/skills?q=lookup&amp;page=3"]
 	);
 });
 
@@ -446,7 +444,7 @@ test("search ignores removed popularity sort and renders normal cards", async ()
 	});
 	const r = await search.viewSearch();
 	assert.equal(r.title, "“maps” — Toolhub");
-	assert.match(r.html, /href="\/search\?artifact_type=skill&amp;q=maps">Browse AI skills/);
+	assert.match(r.html, /href="\/skills\?q=maps">Browse AI skills/);
 	assert.ok(r.html.includes('<option value="relevance">Most relevant</option>'));
 	assert.ok(!r.html.includes('<option value="views">Popular this week</option>'));
 	assert.ok(!r.html.includes("views experimental"));
@@ -981,7 +979,7 @@ test("global search keeps published AI skills visible when the tool index is dow
 	const result = await search.viewSearch();
 	assert.ok(result.html.includes('<h1 class="page__title">Search results</h1>'));
 	assert.ok(result.html.includes('aria-labelledby="search-skill-results"'));
-	assert.ok(result.html.includes('href="/search?artifact_type=skill&amp;q=fuzaheado">View 50 skills</a>'));
+	assert.ok(result.html.includes('href="/skills?q=fuzaheado">View 50 skills</a>'));
 	assert.ok(result.html.includes('href="/search?q=fuzheado">Search all categories for fuzheado</a>'));
 	assert.match(result.html, /Tool results could not be loaded/);
 	assert.doesNotMatch(result.html, /No tools match/);

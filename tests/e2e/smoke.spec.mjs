@@ -48,11 +48,15 @@ test.describe("deterministic app smoke", () => {
 		);
 		await expect(group.getByRole("link", { name: "Search all categories for fuzheado" })).toBeVisible();
 		await group.getByRole("link", { name: "View 1 skill" }).click();
+		await expect(page).toHaveURL(/\/skills\?q=fuzaheado$/);
 		await expect(page.getByRole("heading", { name: "Browse AI skills" })).toBeVisible();
 		await expect(page.getByText("AI skill · 1 file")).toBeVisible();
 		await expect(page.locator("main [data-tool]")).toHaveCount(0);
 		await page.reload();
 		await expect(page.getByRole("link", { name: "pageviews", exact: true })).toBeVisible();
+		await page.goto(new URL("/skills", smoke.url).href);
+		await expect(page.getByRole("heading", { name: "Browse AI skills" })).toBeVisible();
+		await expect(page.locator("main [data-tool]")).toHaveCount(0);
 	});
 
 	test("cold enrichment settles without a render loop or shared account spinner", async ({ page }) => {

@@ -2,18 +2,9 @@
 import { backendGetJson } from "../lib/core/api.js";
 import { esc, safeHttpUrl } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
-import { personHref, toolHref } from "../lib/core/routing.js";
+import { personHref, skillsCatalogHref, toolHref } from "../lib/core/routing.js";
 
 const ARTIFACTS_PATH = "/v1/catalog/artifacts/";
-
-/** @param {{ q?: string, page?: number, id?: string }} options */
-export function skillsCatalogHref({ q = "", page = 1, id = "" } = {}) {
-	const params = new URLSearchParams({ artifact_type: "skill" });
-	if (q) params.set("q", q);
-	if (page > 1) params.set("page", String(page));
-	if (id) params.set("artifact_id", id);
-	return `/search?${params}`;
-}
 
 /** @param {CatalogSkillArtifact} skill */
 function skillAuthors(skill) {
@@ -113,8 +104,7 @@ async function viewSkill(id, q) {
 	};
 }
 
-/** @param {URLSearchParams} params */
-export async function viewSkillsCatalog(params) {
+export async function viewSkillsCatalog(params = new URLSearchParams(location.search)) {
 	const q = (params.get("q") || "").trim();
 	const id = params.get("artifact_id");
 	if (id) return viewSkill(id, q);
@@ -123,14 +113,13 @@ export async function viewSkillsCatalog(params) {
 	const data = await searchSkills(query);
 	if (!data) throw new Error(t("skills.catalogUnavailable", "Could not load the skills catalog."));
 	const title = t("search.browseAiSkills", "Browse AI skills");
-	const toolsHref = q ? `/search?q=${encodeURIComponent(q)}` : "/search";
+	const toolsHref = q ? `/search?artifact_type=tool&q=${encodeURIComponent(q)}` : "/search";
 	return {
 		title,
 		html: `<div class="container page">
 			<h1 class="page__title">${title}</h1>
 			<p><a href="${esc(toolsHref)}">${t("search.browseTools", "Browse tools")}</a></p>
-			<form method="get" action="/search" role="search">
-				<input type="hidden" name="artifact_type" value="skill">
+			<form method="get" action="/skills" role="search">
 				<label for="catalog-skill-q">${t("skills.search", "Search skills")}</label>
 				<input id="catalog-skill-q" type="search" name="q" value="${esc(q)}">
 				<button class="btn btn--primary btn--md" type="submit">${t("skills.search", "Search skills")}</button>

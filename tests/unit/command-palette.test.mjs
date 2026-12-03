@@ -125,8 +125,8 @@ test("catalog and people search are discoverable from the palette", () => {
 	const destinations = commandItems("")
 		.slice(0, 3)
 		.map((item) => item.href);
-	assert.deepEqual(destinations, ["/search", "/search?artifact_type=skill", "/people"]);
-	assert.equal(commandItems("skills")[1].href, "/search?artifact_type=skill");
+	assert.deepEqual(destinations, ["/search", "/skills", "/people"]);
+	assert.equal(commandItems("skills")[1].href, "/skills");
 	assert.equal(commandItems("username")[1].href, "/people");
 });
 
@@ -169,7 +169,7 @@ test("typing and Enter navigate to full search results", () => {
 });
 
 test("the palette offers scoped AI skill search first in the skills catalog and keeps global search available", () => {
-	history.replaceState({}, "", "/search?artifact_type=skill&page=2");
+	history.replaceState({}, "", "/skills?page=2");
 	initCommandPalette();
 	openCommandPalette();
 	const input = $("#command-input");
@@ -178,7 +178,7 @@ test("the palette offers scoped AI skill search first in the skills catalog and 
 	assert.match($("#command-option-0").textContent, /Search AI skills/);
 	assert.match($("#command-option-1").textContent, /Find matching tools, skills, and people/);
 	key(input, "Enter");
-	assert.deepEqual(routing.navigateTo.mock.calls[0], ["/search?artifact_type=skill&q=page%20%26%20revision"]);
+	assert.deepEqual(routing.navigateTo.mock.calls[0], ["/skills?q=page+%26+revision"]);
 
 	openCommandPalette();
 	input.value = "page & revision";

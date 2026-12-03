@@ -910,7 +910,7 @@ def test_the_spa_shell_is_served_from_its_twin_on_every_entry_point(tmp_path, mo
     monkeypatch.setattr(proxy_app, "_static_root", lambda: root)
 
     with proxy_app.app.test_client() as c:
-        for url in ("/", "/tools/some-tool", "/statistics"):
+        for url in ("/", "/tools/some-tool", "/skills", "/statistics"):
             served = c.get(url, headers={"Accept-Encoding": "gzip"})
             assert served.headers["Content-Encoding"] == "gzip", url
             # One decompress, not two: compress_response() must leave a body
@@ -924,6 +924,17 @@ def test_the_spa_shell_is_served_from_its_twin_on_every_entry_point(tmp_path, mo
         plain = c.get("/", headers={"Accept-Encoding": ""})
         assert "Content-Encoding" not in plain.headers
         assert plain.data == body
+
+
+def test_legacy_skill_links_redirect_to_the_skills_page(client):
+    response = client.get("/search?artifact_type=skill")
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/skills"
+    assert response.headers["Cache-Control"] == "no-store"
+
+    response = client.get("/search/?q=page+%26+revision&artifact_type=skill&page=2&artifact_id=skill%3Apageviews")
+    assert response.headers["Location"] == "/skills?q=page+%26+revision&page=2&artifact_id=skill%3Apageviews"
+    assert client.get("/search?artifact_type=tool&q=page").status_code == 200
 
 
 def test_the_spa_shell_falls_back_when_no_twin_was_built(tmp_path, monkeypatch):

@@ -15,7 +15,7 @@ from gzip import compress as gzip_compress
 from mimetypes import guess_type
 from pathlib import Path
 from time import perf_counter
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from flask import Flask, Response, abort, g, redirect, request, send_from_directory
 
@@ -364,6 +364,13 @@ def static_files(path: str) -> Response:
     immutable assets can stay in the browser cache across visits. Unstamped
     assets and the SPA shell keep ETag revalidation to avoid stale module graphs.
     """
+    if path.rstrip("/") == "search" and request.args.get("artifact_type") == "skill":
+        params = [(key, value) for key, value in request.args.items(multi=True) if key != "artifact_type"]
+        suffix = f"?{urlencode(params)}" if params else ""
+        response = redirect(f"/skills{suffix}")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     root = _static_root()
     candidate = (root / path).resolve()
     if path and root in candidate.parents and candidate.is_file():

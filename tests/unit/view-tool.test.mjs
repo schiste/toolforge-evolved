@@ -650,7 +650,7 @@ test("viewTool links approved skill relationships to their catalog details", asy
 	document.body.innerHTML = result.html;
 	const link = document.querySelector('[aria-labelledby="related-skills-title"] a');
 	assert.equal(link.textContent, "Find <tools>");
-	assert.equal(link.getAttribute("href"), "/search?artifact_type=skill&artifact_id=skill%3Aexample%2Ffind-tools");
+	assert.equal(link.getAttribute("href"), "/skills?artifact_id=skill%3Aexample%2Ffind-tools");
 });
 
 test("viewTool renders per-field lang attributes from Toolhub language metadata", async () => {

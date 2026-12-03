@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { $, $$, wrapTabFocus } from "../core/dom.js";
 import { fmt, t } from "../core/i18n.js";
-import { navigateTo, parseRoute } from "../core/routing.js";
+import { navigateTo, parseRoute, skillsCatalogHref } from "../core/routing.js";
 import { icon } from "../atoms/icon.js";
 
 const PALETTE_ID = "command-palette";
@@ -89,7 +89,7 @@ function actions() {
 			id: "skills",
 			title: t("commandPalette.browseSkills", "Browse AI skills"),
 			description: t("commandPalette.skillsDesc", "Search the catalog of published skills."),
-			href: "/search?artifact_type=skill",
+			href: skillsCatalogHref(),
 			iconName: "book",
 			keywords: ["skills"]
 		},
@@ -254,7 +254,7 @@ export function commandItems(query, searchSkills = false) {
 			id: "search-skills",
 			title: t("commandPalette.searchSkillsFor", "Search AI skills for “$1”", clean),
 			description: t("commandPalette.skillsDesc", "Search the catalog of published skills."),
-			href: `/search?artifact_type=skill&q=${encoded}`,
+			href: skillsCatalogHref({ q: clean }),
 			iconName: "book",
 			keywords: []
 		});
@@ -338,10 +338,10 @@ function render() {
 	const results = list();
 	const live = status();
 	if (!field || !results) return;
-	const path = parseRoute().path;
+	const section = parseRoute().path.split("/")[1];
 	const searchSkills =
-		(path === "/search" || path.startsWith("/search/")) &&
-		new URLSearchParams(location.search).get("artifact_type") === "skill";
+		section === "skills" ||
+		(section === "search" && new URLSearchParams(location.search).get("artifact_type") === "skill");
 	currentItems = commandItems(field.value, searchSkills);
 	activeIndex = currentItems.length === 0 ? -1 : Math.min(Math.max(activeIndex, 0), currentItems.length - 1);
 	field.setAttribute("aria-activedescendant", activeIndex >= 0 ? optionId(activeIndex) : "");

@@ -25,7 +25,7 @@ import {
 import { signedIn } from "../lib/core/session.js";
 import { SYNC_STATUS, clearLocalToolDraft, demoRevisionsFor } from "../lib/core/store.js";
 import { authorProfileUrl } from "../lib/core/author-index.js";
-import { navigateTo, personHref, toolHref } from "../lib/core/routing.js";
+import { navigateTo, personHref, skillsCatalogHref, toolHref } from "../lib/core/routing.js";
 import { avatar, toolIcon } from "../lib/atoms/avatar.js";
 import { completenessList, completenessMeter, endorsementChip, fitChip, statusBadge } from "../lib/atoms/badges.js";
 import { button } from "../lib/atoms/button.js";
@@ -39,7 +39,6 @@ import { healthScoreChip, maintainerDisclosure } from "../lib/molecules/tool-hea
 import { relationshipTrustMarkup } from "../lib/molecules/relationship-trust.js";
 import { openClaimDrawer } from "../lib/organisms/claim-drawer.js";
 import { setIssueContext } from "../lib/organisms/issue-drawer.js";
-import { skillsCatalogHref } from "./skills.js";
 import { viewNotFound } from "./static.js";
 
 /* Split out of organisms.css; the router preloads it alongside this module. */

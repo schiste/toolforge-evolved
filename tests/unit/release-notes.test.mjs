@@ -116,3 +116,21 @@ test("a populated manifest still opens on a first visit", async () => {
 	assert.ok(!element.classList.contains("hidden"));
 	assert.match(element.textContent, /Release one/);
 });
+
+test("a search deep link starts with release notes collapsed and available", async () => {
+	mountWhatsNew();
+	window.history.replaceState({}, "", "/skills");
+	h.backendGetJson.mockResolvedValue({
+		deployments: [{ id: "r1", title: "Release one", marketing: { user: "- Outcome" } }]
+	});
+	try {
+		await whatsNew.initWhatsNew();
+		const element = document.querySelector("#whats-new");
+		assert.ok(element.classList.contains("is-collapsed"));
+		assert.equal(document.activeElement, document.body);
+		document.querySelector("[data-whats-new-open]").click();
+		assert.match(element.textContent, /Release one/);
+	} finally {
+		window.history.replaceState({}, "", "/");
+	}
+});
