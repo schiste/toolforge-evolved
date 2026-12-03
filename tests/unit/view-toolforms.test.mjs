@@ -12,9 +12,11 @@ const h = vi.hoisted(() => ({
 	getTool: vi.fn(),
 	backendGetJson: vi.fn(),
 	clearApiCache: vi.fn(),
+	invalidateToolApiCache: vi.fn(),
 	isNewTool: vi.fn(),
 	newToolBase: vi.fn(),
 	navigateTo: vi.fn(),
+	csrfToken: vi.fn(),
 	officialWrite: vi.fn(),
 	officialWriteAvailable: vi.fn(),
 	serverWrite: vi.fn(),
@@ -37,6 +39,7 @@ vi.mock("../../public_html/lib/core/api.js", async (orig) => {
 		...actual,
 		backendGetJson: h.backendGetJson,
 		clearApiCache: h.clearApiCache,
+		invalidateToolApiCache: h.invalidateToolApiCache,
 		getTool: h.getTool,
 		isNewTool: h.isNewTool,
 		newToolBase: h.newToolBase
@@ -50,6 +53,7 @@ vi.mock("../../public_html/lib/core/serversync.js", async (orig) => {
 	const actual = await orig();
 	return {
 		...actual,
+		csrfToken: h.csrfToken,
 		officialWrite: h.officialWrite,
 		officialWriteAvailable: h.officialWriteAvailable,
 		serverWrite: h.serverWrite
@@ -1064,17 +1068,48 @@ test("mount create: duplicate name shows an error and does not save", async () =
 });
 
 test("mount edit (existing): revert button clears the demo edit and navigates", async () => {
-	h.officialWriteAvailable.mockReturnValue(true);
-	h.officialWrite.mockRejectedValue(new Error("discard failed"));
+	h.csrfToken.mockReturnValue("session-token");
 	h.getTool.mockResolvedValue(toolFixture("my-tool", { title: "T", url: "https://x.example", origin: "api" }));
 	h.isNewTool.mockReturnValue(false);
 	h.toolEditsMap.mockReturnValue({ "my-tool": { title: "edited" } });
 	await mountToolForm("my-tool");
 	document.querySelector("[data-tf-revert]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	await tick();
-	assert.deepEqual(h.officialWrite.mock.calls[0], ["DELETE", "/v1/write/tools/my-tool/fallback/", { kind: "edit" }]);
+	assert.deepEqual(h.serverWrite.mock.calls[0], ["DELETE", "/v1/write/tools/my-tool/fallback/", { kind: "edit" }]);
+	assert.deepEqual(h.invalidateToolApiCache.mock.calls[0], ["my-tool"]);
 	assert.equal(h.demoStoreSet.mock.calls[0][0], DEMO_KEYS.toolEdits);
 	assert.deepEqual(h.demoStoreSet.mock.calls[0][1], {}, "edit entry deleted");
+	assert.deepEqual(h.navigateTo.mock.calls.at(-1), ["/tools/my-tool"]);
+});
+
+test("mount edit keeps the tool draft and shows a failed server discard", async () => {
+	h.csrfToken.mockReturnValue("session-token");
+	h.officialWriteAvailable.mockReturnValue(true);
+	h.officialWrite.mockRejectedValue(new Error("discard denied"));
+	h.serverWrite.mockRejectedValue(new Error("discard denied"));
+	h.getTool.mockResolvedValue(toolFixture("my-tool", { title: "T", url: "https://x.example", origin: "api" }));
+	h.toolEditsMap.mockReturnValue({ "my-tool": { title: "edited" } });
+	await mountToolForm("my-tool");
+	document.querySelector("[data-tf-revert]").click();
+	await tick();
+	assert.equal(h.demoStoreSet.mock.calls.length, 0);
+	assert.equal(h.navigateTo.mock.calls.length, 0);
+	assert.equal(h.invalidateToolApiCache.mock.calls.length, 0);
+	assert.equal(document.querySelector("[data-tf-revert]").disabled, false);
+	assert.match(document.querySelector("[data-official-result]").textContent, /discard denied/);
+});
+
+test("mount edit permits browser cleanup when the server confirms the fallback is absent", async () => {
+	h.csrfToken.mockReturnValue("session-token");
+	h.serverWrite.mockRejectedValue(
+		new BackendError(404, "/v1/write/tools/my-tool/fallback/", { error: "fallback record not found" })
+	);
+	h.getTool.mockResolvedValue(toolFixture("my-tool", { title: "T", url: "https://x.example", origin: "api" }));
+	h.toolEditsMap.mockReturnValue({ "my-tool": { title: "edited" } });
+	await mountToolForm("my-tool");
+	document.querySelector("[data-tf-revert]").click();
+	await tick();
+	assert.deepEqual(h.demoStoreSet.mock.calls[0], [DEMO_KEYS.toolEdits, {}]);
 	assert.deepEqual(h.navigateTo.mock.calls.at(-1), ["/tools/my-tool"]);
 });
 
@@ -1110,15 +1145,15 @@ test("mount edit (existing official): rejected official delete shows error and s
 });
 
 test("mount edit (new tool): delete button removes the submission and navigates", async () => {
-	h.officialWriteAvailable.mockReturnValue(true);
-	h.officialWrite.mockRejectedValue(new Error("discard failed"));
+	h.csrfToken.mockReturnValue("session-token");
 	h.getTool.mockResolvedValue(toolFixture("brand-new", { title: "T", url: "https://x.example" }));
 	h.isNewTool.mockReturnValue(true);
 	h.toolNewMap.mockReturnValue({ "brand-new": {} });
 	await mountToolForm("brand-new");
 	document.querySelector("[data-tf-delete]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	await tick();
-	assert.deepEqual(h.officialWrite.mock.calls[0], ["DELETE", "/v1/write/tools/brand-new/fallback/", { kind: "new" }]);
+	assert.deepEqual(h.serverWrite.mock.calls[0], ["DELETE", "/v1/write/tools/brand-new/fallback/", { kind: "new" }]);
+	assert.deepEqual(h.invalidateToolApiCache.mock.calls[0], ["brand-new"]);
 	assert.equal(h.demoStoreSet.mock.calls[0][0], DEMO_KEYS.toolNew);
 	assert.deepEqual(h.demoStoreSet.mock.calls[0][1], {});
 	assert.deepEqual(h.navigateTo.mock.calls.at(-1), ["/my-tools"]);
@@ -2080,8 +2115,7 @@ test("mount annotations: revert deletes the annotation and navigates", async () 
 });
 
 test("mount annotations: signed-in revert discards annotation fallback in Evolved", async () => {
-	h.officialWriteAvailable.mockReturnValue(true);
-	h.officialWrite.mockRejectedValue(new Error("discard failed"));
+	h.csrfToken.mockReturnValue("session-token");
 	h.getTool.mockResolvedValue(toolFixture("my-tool", { title: "My Tool" }));
 	h.toolAnnosMap.mockReturnValue({ "my-tool": {} });
 	const r = await tf.viewAnnotationsEdit("my-tool");
@@ -2089,11 +2123,12 @@ test("mount annotations: signed-in revert discards annotation fallback in Evolve
 	r.mount();
 	document.querySelector("[data-an-revert]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	await tick();
-	assert.deepEqual(h.officialWrite.mock.calls[0], [
+	assert.deepEqual(h.serverWrite.mock.calls[0], [
 		"DELETE",
 		"/v1/write/tools/my-tool/fallback/",
 		{ kind: "annotations" }
 	]);
+	assert.deepEqual(h.invalidateToolApiCache.mock.calls[0], ["my-tool"]);
 	assert.equal(h.demoStoreSet.mock.calls[0][0], DEMO_KEYS.toolAnnos);
 	assert.deepEqual(h.navigateTo.mock.calls.at(-1), ["/tools/my-tool"]);
 });

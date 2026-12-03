@@ -9,16 +9,20 @@ import {
 	toolCoreChangeDescriptors
 } from "../lib/core/toolform-contracts.js";
 import {
+	BackendError,
 	backendErrorExplanation,
+	backendErrorMessage,
 	backendErrorBody,
 	backendGetJson,
 	clearApiCache,
 	getTool,
+	invalidateToolApiCache,
 	isNewTool,
 	newToolBase
 } from "../lib/core/api.js";
 import { navigateTo, toolHref } from "../lib/core/routing.js";
 import {
+	csrfToken,
 	lifecycleMeta as baseLifecycleMeta,
 	officialWrite,
 	officialWriteAvailable,
@@ -467,6 +471,50 @@ function setupToolCoreRetry(name) {
 	});
 }
 
+/**
+ * @param {string} name
+ * @param {"edit" | "new" | "annotations"} kind
+ */
+function setupToolFallbackDiscard(name, kind) {
+	const dispositions = {
+		edit: { selector: "[data-tf-revert]", key: DEMO_KEYS.toolEdits, read: toolEditsMap },
+		new: { selector: "[data-tf-delete]", key: DEMO_KEYS.toolNew, read: toolNewMap },
+		annotations: { selector: "[data-an-revert]", key: DEMO_KEYS.toolAnnos, read: toolAnnosMap }
+	};
+	const { selector, key, read } = dispositions[kind];
+	const control = /** @type {HTMLButtonElement | null} */ ($(selector));
+	if (!control) return;
+	control.addEventListener("click", async () => {
+		if (csrfToken()) {
+			control.disabled = true;
+			try {
+				await serverWrite("DELETE", `/v1/write/tools/${encodeURIComponent(name)}/fallback/`, { kind });
+			} catch (error) {
+				if (
+					!(
+						error instanceof BackendError &&
+						error.status === 404 &&
+						error.body?.error === "fallback record not found"
+					)
+				) {
+					const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
+					out.className = "at__result at__result--err";
+					out.textContent = backendErrorMessage(error);
+					return;
+				}
+			} finally {
+				control.disabled = false;
+			}
+		}
+
+		const drafts = read();
+		delete drafts[name];
+		demoStore.set(key, drafts);
+		invalidateToolApiCache(name);
+		navigateTo(kind === "new" ? "/my-tools" : toolHref(name));
+	});
+}
+
 /** @param {string} name */
 function setupAnnotationRetry(name) {
 	const retry = $("[data-an-retry]");
@@ -855,41 +903,8 @@ export async function viewToolForm(name) {
 				}
 			});
 		}
-		const rev = $("[data-tf-revert]");
-		if (rev) {
-			rev.addEventListener("click", async () => {
-				if (officialWriteAvailable()) {
-					await officialWrite(
-						"DELETE",
-						`/v1/write/tools/${encodeURIComponent(/** @type {string} */ (name))}/fallback/`,
-						{
-							kind: "edit"
-						}
-					).catch(() => undefined);
-				}
-				const m = toolEditsMap();
-				delete m[/** @type {string} */ (name)];
-				demoStore.set(DEMO_KEYS.toolEdits, m);
-				navigateTo(toolHref(/** @type {string} */ (name)));
-			});
-		}
-		const del = $("[data-tf-delete]");
-		if (del) {
-			del.addEventListener("click", async () => {
-				if (officialWriteAvailable()) {
-					await officialWrite(
-						"DELETE",
-						`/v1/write/tools/${encodeURIComponent(/** @type {string} */ (name))}/fallback/`,
-						{
-							kind: "new"
-						}
-					).catch(() => undefined);
-				}
-				const m = toolNewMap();
-				delete m[/** @type {string} */ (name)];
-				demoStore.set(DEMO_KEYS.toolNew, m);
-				navigateTo("/my-tools");
-			});
+		if (name) {
+			setupToolFallbackDiscard(name, existingOfficialTool ? "edit" : "new");
 		}
 		const officialDel = $("[data-tf-official-delete]");
 		if (officialDel) {
@@ -1455,20 +1470,7 @@ ${iconDiagnostic ? `\t\t\t${iconDiagnostic}\n` : ""}\t\t\t<div class="le__action
 			out.textContent = toolhubSignInRequiredMessage();
 		});
 		setupAnnotationRetry(name);
-		const rev = $("[data-an-revert]");
-		if (rev) {
-			rev.addEventListener("click", async () => {
-				if (officialWriteAvailable()) {
-					await officialWrite("DELETE", `/v1/write/tools/${encodeURIComponent(name)}/fallback/`, {
-						kind: "annotations"
-					}).catch(() => undefined);
-				}
-				const m = toolAnnosMap();
-				delete m[name];
-				demoStore.set(DEMO_KEYS.toolAnnos, m);
-				navigateTo(toolHref(name));
-			});
-		}
+		setupToolFallbackDiscard(name, "annotations");
 	}
 	return { title: `${t("toolforms.editAnnotations", "Edit annotations")} — Toolhub`, html, mount };
 }
