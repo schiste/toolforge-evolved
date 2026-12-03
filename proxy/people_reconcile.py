@@ -132,7 +132,6 @@ def _timed(into: dict[str, float], name: str) -> Iterator[None]:
     try:
         yield
     finally:
-        into.pop(name, None)
         into[name] = round(time.monotonic() - started, 1)
 
 
@@ -214,6 +213,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
         parser.error("--queue, --retirements, --identities-only, and --reconverge are mutually exclusive")
 
     phase_seconds: dict[str, float] = {}
+    failure_phase = "setup-or-lock"
     prefetched_batches = None
 
     def prefetch_remote_batches() -> None:
@@ -234,19 +234,23 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
         Guarded because `retry_on_disconnect` re-enters here after a dropped
         connection, and the batch is already in hand.
         """
-        nonlocal prefetched_batches
+        nonlocal failure_phase, prefetched_batches
+        failure_phase = "setup-or-lock"
         if prefetched_batches is not None:
             return
+        failure_phase = "remote"
         with _timed(phase_seconds, "remote"):
             prefetched_batches = people_reconcile.resolve_remote_batches(
                 candidate_label_limit=args.candidate_label_limit,
                 registry_label_limit=args.registry_label_limit,
             )
 
+        failure_phase = "setup-or-lock"
+
     user_space: dict[str, int] | None = None
 
     def body() -> dict:
-        nonlocal user_space
+        nonlocal failure_phase, user_space
         if args.retirements:
             return people_reconcile.drain_queue(reason="canonical_retired")
         if args.reconverge:
@@ -268,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
         # the fingerprint cache would report the repeat as a hit with zero
         # counts, losing the record of what this pass actually published.
         if mode == people_reconcile.MODE_APPLY and user_space is None:
+            failure_phase = "userSpace"
             user_space = _publish_user_space(phase_seconds)
         if discover and not args.identities_only:
             with _timed(phase_seconds, "rebuild"), db.session_scope() as session:
@@ -301,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
                     if discover
                     else (None, None)
                 )
+        failure_phase = "local"
         with _timed(phase_seconds, "local"), db.session_scope() as session:
             summary = people_reconcile.run(
                 session,
@@ -319,6 +325,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
         if deferred_refreshes:
             # Reported only when there were any, and reported even when they
             # failed: `requested` above `refreshed` is the queue quietly ageing.
+            failure_phase = "conflictRefresh"
             with _timed(phase_seconds, "conflictRefresh"):
                 summary["conflictRefreshes"] = people_reconcile.refresh_conflicts_seen(
                     deferred_refreshes, run_id=summary["runId"]
@@ -327,6 +334,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
             summary["toolsRebuilt"] = local_summary["toolsRebuilt"]
             summary["localPhase"] = local_summary
         summary["phaseSeconds"] = phase_seconds
+        failure_phase = "finalize"
         return summary
 
     # Per backend.job_contract: tools this pass could not reconcile stay queued
@@ -352,9 +360,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
         )
     except Exception as error:
         if args.identities_only:
-            job_runner.publish_failure(
-                MODE_JOB_NAMES["identities_only"], next(reversed(phase_seconds), "setup-or-lock"), error
-            )
+            job_runner.publish_failure(MODE_JOB_NAMES["identities_only"], failure_phase, error)
         raise
 
 

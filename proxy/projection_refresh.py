@@ -221,11 +221,11 @@ def run(  # noqa: PLR0915 - orchestration stages are reported separately
     report: dict[str, Any] = {
         "status": "running",
         "startedAt": _iso(started_at),
-        "failurePhase": None,
+        "failurePhase": "setup",
         "stages": {},
     }
-    _persist(report)
     try:
+        _persist(report)
         report["failurePhase"] = "parallel-sync"
         plan = _sync_plan(max_age_seconds, force=force)
         sync, duration = _timed(lambda: _parallel_sync(plan))
@@ -270,16 +270,13 @@ def run(  # noqa: PLR0915 - orchestration stages are reported separately
         report["status"] = "completed"
         report["failurePhase"] = None
     except ProjectionRefreshDeferredError as error:
-        # Another refresh owns one or more complete input generations. This is
-        # the same healthy overlap semantics as every other advisory-locked
-        # worker: preserve the reason for operators, then let the owner finish.
+        # An input or writer is still in progress. Preserve the reason for
+        # operators and let the next pass use the completed generation.
         report["status"] = "deferred"
         report["failurePhase"] = None
         report["reason"] = str(error)[:2000]
     except Exception as error:
-        report["status"] = "failed"
-        report["error"] = str(error)[:2000]
-        job_runner.publish_failure("projection-refresh", report["failurePhase"] or "setup", error)
+        report.update(job_runner.publish_failure("projection-refresh", report["failurePhase"], error))
         raise
     finally:
         report["completedAt"] = _iso(utcnow())
@@ -290,7 +287,11 @@ def run(  # noqa: PLR0915 - orchestration stages are reported separately
             with contextlib.suppress(Exception):
                 _persist(report)
         else:
-            _persist(report)
+            try:
+                _persist(report)
+            except Exception as error:
+                job_runner.publish_failure("projection-refresh", "persist-report", error)
+                raise
     return report
 
 

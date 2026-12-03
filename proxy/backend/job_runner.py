@@ -139,7 +139,7 @@ def publish_summary(name: str, summary: object) -> None:
         pathlib.Path(handoff).write_text(json.dumps(summary, sort_keys=True), encoding="utf-8")
 
 
-def publish_failure(name: str, phase: str, error: Exception) -> None:
+def publish_failure(name: str, phase: str, error: Exception) -> dict[str, str]:
     """Hand off allowlisted failure metadata without masking the original error.
 
     Worker summaries are public. Exception messages may contain SQL values,
@@ -153,8 +153,10 @@ def publish_failure(name: str, phase: str, error: Exception) -> None:
             category = "database-lock"
         else:
             category = "database-error"
+    summary = {"status": "failed", "failurePhase": phase, "failureCategory": category}
     with contextlib.suppress(OSError):
-        publish_summary(name, {"status": "failed", "failurePhase": phase, "failureCategory": category})
+        publish_summary(name, summary)
+    return summary
 
 
 def _run_once(
