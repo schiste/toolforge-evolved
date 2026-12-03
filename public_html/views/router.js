@@ -389,7 +389,10 @@ export function dispatch() {
 		);
 	}
 	if (seg[0] === "search") return loadSearch().then((m) => m.viewSearch());
-	if (seg[0] === "skills" && !seg[1]) return loadSkills().then((m) => m.viewSkillsCatalog());
+	if (seg[0] === "skills" && !seg[1]) {
+		const params = new URLSearchParams(location.search);
+		return loadSkills().then((m) => m.viewSkillsCatalog(params));
+	}
 	if (seg[0] === "by" && seg[1]) return loadAuthors().then((m) => m.viewAuthor(decodeURIComponent(seg[1])));
 	if (seg[0] === "people" && !seg[1]) {
 		return new URLSearchParams(location.search).has("account")

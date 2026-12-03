@@ -104,7 +104,8 @@ async function viewSkill(id, q) {
 	};
 }
 
-export async function viewSkillsCatalog(params = new URLSearchParams(location.search)) {
+/** @param {URLSearchParams} params */
+export async function viewSkillsCatalog(params) {
 	const q = (params.get("q") || "").trim();
 	const id = params.get("artifact_id");
 	if (id) return viewSkill(id, q);
