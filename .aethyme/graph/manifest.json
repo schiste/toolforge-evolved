@@ -2,6 +2,6 @@
   "schema_version": 1,
   "repository": "schiste/toolhub-evolved",
   "engine_version": "0.8.26",
-  "source_tree_sha256": "b52b9642507b831301521ea884262c75d2e2016227a69541b17b43de56f19cf7",
-  "fragment_set_sha256": "200d8f5cdd776bded2e8f1e40110886a69fe5d9b7ce8260ab93ce49e5b32c317"
+  "source_tree_sha256": "fb2391cd363ee7bf24a99d3ce396d6d84eda6832219a883c7a4617003035b333",
+  "fragment_set_sha256": "73f8ce32b9e412534f25117349d6ffd904b3fcf4dc34e38ecd038eece82a114b"
 }
