@@ -26,18 +26,27 @@ turn it into a non-zero exit, which is the one signal Toolforge will mail.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import select
+
 from backend import workers
+from backend.models import JobRun, utcnow
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 #: States that wake someone. `late` is included deliberately even though
-#: `workers` notes that schedules slip for ordinary reasons -- the operator
-#: chose coverage over quiet, and a slip that resolves itself costs one mail
-#: while a slip that does not is the early edge of a stall.
-ALARMING = (workers.STATUS_STALLED, workers.STATUS_FAILING, workers.STATUS_LATE)
+#: schedules slip for ordinary reasons; an interrupted lock and a disabled
+#: breaker also need attention before their run history alone becomes stale.
+ALARMING = (
+    workers.STATUS_DISABLED,
+    workers.STATUS_INTERRUPTED,
+    workers.STATUS_STALLED,
+    workers.STATUS_FAILING,
+    workers.STATUS_LATE,
+)
 
 #: Reported in the summary but never alarmed on. `unknown` means the job has
 #: never recorded a run at all, which reads identically for a job deployed
@@ -46,6 +55,39 @@ ALARMING = (workers.STATUS_STALLED, workers.STATUS_FAILING, workers.STATUS_LATE)
 #: a restore. The honest cost is stated rather than hidden: a job that has
 #: never once succeeded stays quiet here, and only /workers will show it.
 QUIET = (workers.STATUS_UNKNOWN,)
+ALERT_REMINDER_SECONDS = 24 * 60 * 60
+
+
+def _signature(entries: object) -> tuple[tuple[str, str], ...] | None:
+    """Stable identity for the active alert set, or None for old summaries."""
+    if not isinstance(entries, list):
+        return None
+    return tuple(
+        sorted(
+            (entry["name"], entry["status"])
+            for entry in entries
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str) and isinstance(entry.get("status"), str)
+        )
+    )
+
+
+def _iso(value: datetime | None) -> str:
+    return value.isoformat(timespec="seconds") + "Z" if value else ""
+
+
+def _parse_utc(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except (ValueError, OverflowError, OSError):
+        return None
+    if parsed.tzinfo is None:
+        return parsed
+    try:
+        return parsed.astimezone(UTC).replace(tzinfo=None)
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _entry(worker: dict[str, Any]) -> dict[str, Any]:
@@ -58,6 +100,8 @@ def _entry(worker: dict[str, Any]) -> dict[str, Any]:
         "minutesSinceLastRun": worker["minutesSinceLastRun"],
         "expectedIntervalMinutes": worker["expectedIntervalMinutes"],
         "lastRunExitCode": worker["lastRunExitCode"],
+        "currentRunStartedAt": worker["currentRunStartedAt"],
+        "guardHeartbeatAgeSeconds": worker["guardHeartbeatAgeSeconds"],
     }
 
 
@@ -76,6 +120,23 @@ def check(session: Any) -> dict[str, Any]:  # noqa: ANN401 - SQLAlchemy session
     all_workers = snapshot["workers"]
     alarming = [_entry(worker) for worker in all_workers if worker["status"] in ALARMING]
     quiet = [_entry(worker) for worker in all_workers if worker["status"] in QUIET]
+    previous = session.execute(
+        select(JobRun.summary)
+        .where(JobRun.job_name == "job-watchdog")
+        .order_by(JobRun.started_at.desc(), JobRun.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    now = utcnow()
+    previous_signature = _signature(previous.get("alarming")) if isinstance(previous, dict) else None
+    current_signature = _signature(alarming)
+    last_notified_at = _parse_utc(previous.get("lastNotifiedAt")) if isinstance(previous, dict) else None
+    signature_changed = previous_signature is None or current_signature != previous_signature
+    reminder_due = last_notified_at is None or (now - last_notified_at).total_seconds() >= ALERT_REMINDER_SECONDS
+    notification_required = bool(alarming) and (signature_changed or reminder_due)
+    if notification_required:
+        last_notified_at = now
+    elif not alarming:
+        last_notified_at = None
     return {
         "checked": len(all_workers),
         "counts": snapshot["counts"],
@@ -86,4 +147,8 @@ def check(session: Any) -> dict[str, Any]:  # noqa: ANN401 - SQLAlchemy session
         "stalled": _by_status(alarming, workers.STATUS_STALLED),
         "failing": _by_status(alarming, workers.STATUS_FAILING),
         "late": _by_status(alarming, workers.STATUS_LATE),
+        "interrupted": _by_status(alarming, workers.STATUS_INTERRUPTED),
+        "disabled": _by_status(alarming, workers.STATUS_DISABLED),
+        "notificationRequired": notification_required,
+        "lastNotifiedAt": _iso(last_notified_at),
     }

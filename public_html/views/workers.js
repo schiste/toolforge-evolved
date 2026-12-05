@@ -25,7 +25,17 @@ const NOTE_CLAMP_CHARS = 140;
 
 // Anything not healthy sorts first: this page exists to make a stopped worker
 // impossible to miss, so it must never be buried below the working ones.
-const STATUS_ORDER = { stalled: 0, failing: 1, late: 2, unknown: 3, healthy: 4 };
+const STATUS_ORDER = {
+	disabled: 0,
+	interrupted: 1,
+	stalled: 2,
+	failing: 3,
+	late: 4,
+	running: 5,
+	unknown: 6,
+	healthy: 7
+};
+const ATTENTION_STATUSES = new Set(["disabled", "interrupted", "stalled", "failing", "late"]);
 
 /** @param {string} status */
 function rank(status) {
@@ -36,9 +46,12 @@ function rank(status) {
 function statusLabel(status) {
 	const labels = {
 		healthy: t("workers.statusHealthy", "Running"),
+		running: t("workers.statusRunning", "In progress"),
 		late: t("workers.statusLate", "Late"),
 		stalled: t("workers.statusStalled", "Stalled"),
 		failing: t("workers.statusFailing", "Failing"),
+		interrupted: t("workers.statusInterrupted", "Interrupted"),
+		disabled: t("workers.statusDisabled", "Disabled"),
 		unknown: t("workers.statusUnknown", "No runs recorded")
 	};
 	return labels[/** @type {keyof typeof labels} */ (status)] || labels.unknown;
@@ -55,9 +68,12 @@ function statusLabel(status) {
 function definitionLabel(key) {
 	const labels = {
 		healthy: t("workers.statusHealthy", "Running"),
+		running: t("workers.statusRunning", "In progress"),
 		late: t("workers.statusLate", "Late"),
 		stalled: t("workers.statusStalled", "Stalled"),
 		failing: t("workers.statusFailing", "Failing"),
+		interrupted: t("workers.statusInterrupted", "Interrupted"),
+		disabled: t("workers.statusDisabled", "Disabled"),
 		unknown: t("workers.statusUnknown", "No runs recorded"),
 		recorded: t("workers.definitionRecorded", "What counts as a run")
 	};
@@ -166,6 +182,7 @@ function workerRow(worker) {
 		${note(worker)}
 		<dl class="workers-card__facts">
 			<div><dt>${esc(t("workers.lastRun", "Last run"))}</dt><dd>${esc(elapsed(worker.minutesSinceLastRun))}</dd></div>
+			${worker.currentRunStartedAt ? `<div><dt>${esc(status === "interrupted" ? t("workers.interruptedRun", "Interrupted run started") : t("workers.currentRun", "Current run started"))}</dt><dd>${esc(String(worker.currentRunStartedAt))}</dd></div>` : ""}
 			<div><dt>${esc(t("workers.lastDuration", "Took"))}</dt><dd>${esc(duration(worker.lastRunDurationSeconds) || "—")}</dd></div>
 			<div><dt>${esc(t("workers.outcome", "Outcome"))}</dt><dd>${esc(
 				worker.lastRunSucceeded === null || worker.lastRunSucceeded === undefined
@@ -187,7 +204,7 @@ function workersHTML(payload) {
 	const sorted = [...workers].sort(
 		(a, b) => rank(String(a.status)) - rank(String(b.status)) || String(a.name).localeCompare(String(b.name))
 	);
-	const attention = sorted.filter((worker) => worker.status === "stalled" || worker.status === "failing").length;
+	const attention = sorted.filter((worker) => ATTENTION_STATUSES.has(String(worker.status))).length;
 	// Counts arrive keyed by status, so their order is the backend's object
 	// order. Sorting by severity keeps the worst number leftmost.
 	const summary = Object.entries(counts).sort(([a], [b]) => rank(a) - rank(b));
@@ -208,7 +225,7 @@ function workersHTML(payload) {
 						? `<p class="workers-hero__alert" role="status">${esc(
 								t("workers.attention", "$1 worker(s) need attention.", attention)
 							)}</p>`
-						: `<p class="workers-hero__ok" role="status">${esc(t("workers.allHealthy", "All workers are running on schedule."))}</p>`
+						: `<p class="workers-hero__ok" role="status">${esc(t("workers.allHealthy", "No workers currently need attention."))}</p>`
 				}
 				<ul class="workers-summary">${summary
 					.map(
@@ -523,6 +540,7 @@ function workerHTML(payload) {
 	</header>
 	<dl class="workers-card__facts worker-facts">
 		<div><dt>${esc(t("workers.lastRun", "Last run"))}</dt><dd>${esc(elapsed(worker.minutesSinceLastRun))}</dd></div>
+		${worker.currentRunStartedAt ? `<div><dt>${esc(status === "interrupted" ? t("workers.interruptedRun", "Interrupted run started") : t("workers.currentRun", "Current run started"))}</dt><dd>${esc(String(worker.currentRunStartedAt))}</dd></div>` : ""}
 		<div><dt>${esc(t("workers.lastDuration", "Took"))}</dt><dd>${esc(duration(worker.lastRunDurationSeconds) || "—")}</dd></div>
 		<div><dt>${esc(t("worker.lastSuccess", "Last success"))}</dt><dd>${esc(String(worker.lastSuccessAt || "") || "—")}</dd></div>
 		<div><dt>${esc(t("worker.retained", "Runs kept"))}</dt><dd>${esc(`${runs.length} / ${count(payload?.retainedRuns)}`)}</dd></div>
