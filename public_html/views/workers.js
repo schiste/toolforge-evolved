@@ -66,9 +66,7 @@ function statusLabel(status) {
  * @param {string} key
  */
 function definitionLabel(key) {
-	return key === "recorded"
-		? t("workers.definitionRecorded", "What counts as a run")
-		: statusLabel(key);
+	return key === "recorded" ? t("workers.definitionRecorded", "What counts as a run") : statusLabel(key);
 }
 
 /**
