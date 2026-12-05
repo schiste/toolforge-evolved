@@ -58,9 +58,9 @@ test("viewWorkers exposes its title and stylesheet", () => {
 	assert.match(view.html, /data-workers-root/);
 });
 
-test("a healthy fleet reports that everything is on schedule", async () => {
+test("a healthy fleet reports that no workers need attention", async () => {
 	const html = await render(payload([worker()]));
-	assert.match(html, /All workers are running on schedule/);
+	assert.match(html, /No workers currently need attention/);
 	assert.match(html, /catalog-sync/);
 	assert.match(html, /Mirror the official catalog/);
 	assert.match(html, /Every 15 min/);
@@ -79,6 +79,39 @@ test("workers needing attention are counted and sorted first", async () => {
 	assert.ok(html.indexOf("stuck-job") < html.indexOf("catalog-sync"));
 	assert.ok(html.indexOf("broken-job") < html.indexOf("catalog-sync"));
 	assert.match(html, /exit 7/);
+});
+
+test("late workers are included in attention and an active guarded run is explained", async () => {
+	const html = await render(
+		payload([
+			worker(),
+			worker({ name: "late-job", status: "late" }),
+			worker({
+				name: "active-job",
+				status: "running",
+				currentRunStartedAt: "2026-12-04T18:11:00Z"
+			})
+		])
+	);
+	assert.match(html, /1 worker\(s\) need attention/);
+	assert.match(html, /In progress/);
+	assert.match(html, /Current run started/);
+	assert.match(html, /2026-12-04T18:11:00Z/);
+	assert.ok(html.indexOf("late-job") < html.indexOf("active-job"));
+});
+
+test("interrupted and disabled workers are urgent and included in attention", async () => {
+	const html = await render(
+		payload([
+			worker(),
+			worker({ name: "interrupted-job", status: "interrupted", currentRunStartedAt: "2026-12-04T18:11:00Z" }),
+			worker({ name: "disabled-job", status: "disabled" })
+		])
+	);
+	assert.match(html, /2 worker\(s\) need attention/);
+	assert.match(html, /Interrupted run started/);
+	assert.match(html, /Disabled/);
+	assert.ok(html.indexOf("disabled-job") < html.indexOf("interrupted-job"));
 });
 
 test("elapsed time and period are rendered at every scale", async () => {
@@ -154,7 +187,7 @@ test("a failed load offers a retry that reloads", async () => {
 test("a malformed payload renders without throwing", async () => {
 	const html = await render({});
 	assert.match(html, /Background workers/);
-	assert.match(html, /All workers are running on schedule/);
+	assert.match(html, /No workers currently need attention/);
 });
 
 test("mounting without the root element is a no-op", () => {

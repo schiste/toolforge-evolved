@@ -130,6 +130,7 @@ esac
 STATE_DIR="${TOOLHUB_JOB_GUARD_DIR:-$HOME/.toolhub-job-guard}"
 STATE_FILE="$STATE_DIR/$JOB_NAME.state"
 LOCK_DIR="$STATE_DIR/.$JOB_NAME.lock"
+RUN_FILE="$STATE_DIR/.$JOB_NAME.run"
 mkdir -p "$STATE_DIR"
 
 lock_age_seconds() {
@@ -201,6 +202,7 @@ cleanup() {
 		kill "$heartbeat" 2>/dev/null || true
 		wait "$heartbeat" 2>/dev/null || true
 	fi
+	rm -f "$RUN_FILE"
 	rmdir "$LOCK_DIR" 2>/dev/null || true
 }
 terminated() {
@@ -264,6 +266,7 @@ SUMMARY_FILE="$STATE_DIR/$JOB_NAME.summary.json"
 rm -f "$SUMMARY_FILE"
 export TOOLHUB_JOB_SUMMARY_FILE="$SUMMARY_FILE"
 run_started="$(date +%s)"
+printf '%s\n' "$run_started" > "$RUN_FILE"
 set +e
 # Started in the background and waited for, not run in the foreground. A shell
 # waiting on a foreground command defers a trapped signal until that command

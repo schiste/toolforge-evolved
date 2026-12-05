@@ -35,8 +35,12 @@
   # /api/crawler/urls/, fetch each registered feed, and map tool names back to
   # the feed Toolhub crawls. This is canonical provenance evidence; root/sitemap
   # discovery remains a secondary self-hosted metadata check.
-  command: exec /data/project/toolhub-evolved/repo/tools/job_guard.sh --job-name toolinfo-source-index -- /usr/bin/env TOOLINFO_SOURCE_INDEX_LIMIT=150 /data/project/toolhub-evolved/www/python/venv/bin/python /data/project/toolhub-evolved/repo/proxy/toolinfo_sources.py
+  command: exec /data/project/toolhub-evolved/repo/tools/job_guard.sh --job-name toolinfo-source-index -- /usr/bin/env TOOLINFO_SOURCE_INDEX_LIMIT=150 /data/project/toolhub-evolved/www/python/venv/bin/python -u /data/project/toolhub-evolved/repo/proxy/toolinfo_sources.py
   image: python3.13
+  # 1Gi gives the bounded feed indexer more room after an OOMKilled run. The
+  # failed pod's metrics had expired, so keep its fetch strategy unchanged and
+  # retain aggregate progress lines to identify where a later run stops.
+  mem: 1Gi
   schedule: "11 */6 * * *"
   # 900s against a measured max of 392s over the last twelve runs (median
   # 336s, min 54s): roughly 2.3x headroom. Declared so the job is bounded at
@@ -93,11 +97,14 @@
   # are reused, so a scheduled run can be a cheap verified no-op.
   command: exec /data/project/toolhub-evolved/repo/tools/job_guard.sh --job-name projection-refresh -- /data/project/toolhub-evolved/www/python/venv/bin/python /data/project/toolhub-evolved/repo/proxy/projection_refresh.py
   image: python3.13
-  schedule: "41 */6 * * *"
+  # The previous :41 start always collided with the :33 hourly identity job.
+  # :00 follows its observed 16–20 minute pass and leaves four minutes after
+  # projection-refresh's measured 28.8 minute maximum before identity resumes.
+  schedule: "0 */6 * * *"
   # 2700, not 1800: one run's identity pass took 28.8 minutes, which is 96% of
-  # a 30-minute budget, and a kill there wastes the whole pass. Deliberately
-  # not larger -- the timeout is also how long this job may hold person-table
-  # locks, and `people-identity-reconcile` is placed against this number.
+  # a 30-minute budget, and a kill there wastes the whole pass. Keep this hard
+  # ceiling; the :00 schedule clears the observed 28.8-minute run before the
+  # next :33 identity job, while the advisory lock still defers an outlier.
   # Timeouts are only about three of the dozen recorded failures here; the
   # rest are upstream sync and consistency errors this does not address.
   timeout: 2700

@@ -230,13 +230,16 @@ def test_a_terminated_run_hands_its_lock_back_instead_of_orphaning_it(tmp_path):
     every tick skips with a zero exit, so nothing is mailed and nothing runs.
     """
     lock = tmp_path / "guard" / ".example.lock"
+    run_file = tmp_path / "guard" / ".example.run"
     guard = _running_guard(tmp_path, "sleep", "30")
-    assert _eventually(lock.exists), "the guard never took its lock"
+    assert _eventually(lambda: lock.exists() and run_file.exists()), "the guard never published its active run"
+    assert run_file.read_text().strip().isdigit()
 
     guard.send_signal(signal.SIGTERM)
     guard.wait(timeout=10)
 
     assert not lock.exists()
+    assert not run_file.exists()
     assert guard.returncode == 128 + signal.SIGTERM
 
 
@@ -313,6 +316,7 @@ def test_guard_gives_the_child_somewhere_to_leave_its_summary(tmp_path):
 
     assert result.returncode == 0
     assert seen.read_text().endswith("/example.summary.json")
+    assert not (tmp_path / "guard" / ".example.run").exists()
 
 
 def test_guard_clears_a_previous_summary_before_running_the_child(tmp_path):

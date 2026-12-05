@@ -44,13 +44,15 @@ def main() -> int:
     # about other jobs rather than a fault in this one. Recording the verdict
     # here instead would make the watchdog permanently unhealthy on /workers
     # for as long as anything else was, and would hide its own death behind
-    # somebody else's.
+    # somebody else's. Its summary is retained so the next run can avoid
+    # mailing the same unchanged alarm every hour.
     try:
-        job_runs.record(JOB_NAME, started, utcnow(), job_contract.EXIT_OK)
+        job_runs.record(JOB_NAME, started, utcnow(), job_contract.EXIT_OK, summary=report)
     except Exception as exc:  # noqa: BLE001 - observability must not fail the sweep
         sys.stderr.write(f"{JOB_NAME}: could not record run: {exc}\n")
 
-    if not report.get("alarming"):
+    notification_required = report.get("notificationRequired", bool(report.get("alarming")))
+    if not notification_required:
         return job_contract.EXIT_OK
     # Non-zero for a reason `job_contract` does not cover: the sweep ran fine.
     # This is the report itself. Toolforge mails on a non-zero exit and on
