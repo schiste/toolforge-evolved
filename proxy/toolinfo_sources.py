@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Toolforge job entrypoint for official Toolhub crawler source indexing."""
 
+import json
 import os
 import sys
 
@@ -19,7 +20,11 @@ def main() -> int:
     limit = _int_env("TOOLINFO_SOURCE_INDEX_LIMIT", 150)
 
     def body() -> None:
-        summary = toolinfo_sources.index_official_crawler_sources(limit=limit)
+        def report_progress(event: dict[str, int | str]) -> None:
+            sys.stdout.write("toolinfo-sources-progress: " + json.dumps(event, sort_keys=True) + "\n")
+            sys.stdout.flush()
+
+        summary = toolinfo_sources.index_official_crawler_sources(limit=limit, progress=report_progress)
         sys.stdout.write(
             "toolinfo-sources: "
             f"limit={limit} "

@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from urllib.parse import unquote, urlparse
 
@@ -311,39 +312,106 @@ def _source_needs_attestation(source_id: int) -> bool:
         return s.get(ToolinfoSourceAttestation, source_id) is None
 
 
-def index_official_crawler_sources(limit: int = 150) -> dict[str, int]:
-    """Fetch official registered feeds and persist per-tool source mappings."""
+def index_official_crawler_sources(
+    limit: int = 150,
+    *,
+    progress: Callable[[dict[str, int | str]], None] | None = None,
+) -> dict[str, int]:
+    """Fetch official registered feeds and persist per-tool source mappings.
+
+    ``progress`` receives aggregate-only phase updates, so an interrupted run
+    leaves a useful checkpoint without logging feed URLs or tool names.
+    """
+
+    def report(event: dict[str, int | str]) -> None:
+        if progress is not None:
+            progress(event)
+
+    report({"phase": "registry-sync"})
     registry = sync_registered_sources()
     fetched = valid = invalid = errors = items = 0
-    changed_names: list[str] = []
+    changed_names: set[str] = set()
     changed_source_ids: list[int] = []
+    targets = _source_targets(max(1, limit))
+    report({"phase": "registered", **registry})
+    report(
+        {
+            "phase": "fetching",
+            "processed": 0,
+            "total": len(targets),
+            "valid": 0,
+            "invalid": 0,
+            "errors": 0,
+            "items": 0,
+        }
+    )
     with outbound.managed_session() as session:
-        for source_id, url in _source_targets(max(1, limit)):
+        for index, (source_id, url) in enumerate(targets, start=1):
+            data: object | None = None
+            item_rows: list[dict] | None = None
             try:
                 data = fetch_toolinfo_feed_once(url, session)
                 item_rows = _item_rows(data)
                 item_count, source_names = _store_source_items(source_id, item_rows)
             except (requests.RequestException, TypeError, ValueError, json.JSONDecodeError) as exc:
-                changed_names.extend(_mark_source_error(source_id, str(exc)))
+                changed_names.update(_mark_source_error(source_id, str(exc)))
                 fetched += 1
                 errors += 1
-                continue
-            fetched += 1
-            items += item_count
-            if source_names or _source_needs_attestation(source_id):
-                changed_names.extend(source_names)
-                changed_source_ids.append(source_id)
-            if item_count:
-                valid += 1
             else:
-                invalid += 1
+                fetched += 1
+                items += item_count
+                if source_names or _source_needs_attestation(source_id):
+                    changed_names.update(source_names)
+                    changed_source_ids.append(source_id)
+                if item_count:
+                    valid += 1
+                else:
+                    invalid += 1
+            finally:
+                # Avoid holding one feed's full parsed payload while the next
+                # bounded response is being downloaded and decoded.
+                data = None
+                item_rows = None
+            if index % 10 == 0 or index == len(targets):
+                report(
+                    {
+                        "phase": "fetching",
+                        "processed": index,
+                        "total": len(targets),
+                        "valid": valid,
+                        "invalid": invalid,
+                        "errors": errors,
+                        "items": items,
+                    }
+                )
+    changed_tool_names = sorted(changed_names)
+    del changed_names
+    report(
+        {
+            "phase": "attestations",
+            "processed": len(targets),
+            "changedSources": len(changed_source_ids),
+            "changedToolNames": len(changed_tool_names),
+        }
+    )
     with db.session_scope() as s:
         attestation_summary = source_attestations.refresh_source_ids(
             s,
             changed_source_ids,
-            affected_tool_names=changed_names,
+            affected_tool_names=changed_tool_names,
         )
-    graph_enrichment.refresh_tool_names(changed_names)
+    report({"phase": "graph-enrichment", "changedToolNames": len(changed_tool_names)})
+    graph_enrichment.refresh_tool_names(changed_tool_names)
+    report(
+        {
+            "phase": "complete",
+            "fetched": fetched,
+            "valid": valid,
+            "invalid": invalid,
+            "errors": errors,
+            "items": items,
+        }
+    )
     return {
         "registered": registry["registered"],
         "skipped": registry["skipped"],
