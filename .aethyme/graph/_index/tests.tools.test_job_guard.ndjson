@@ -68,6 +68,8 @@
 {"module":"tests.tools.test_job_guard","symbol":"range","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2nybtr3obzgflibjff6ro2rf6e","file":"tests/tools/test_job_guard.py"}
 {"module":"tests.tools.test_job_guard","symbol":"range","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:n7eynxusdumtwo5l6ydef4yzly","file":"tests/tools/test_job_guard.py"}
 {"module":"tests.tools.test_job_guard","symbol":"range","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:th2rqrdssinsrcqbd7qigg55oa","file":"tests/tools/test_job_guard.py"}
+{"module":"tests.tools.test_job_guard","symbol":"run_file.exists","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lfrbrg4rgsbpx7ro6y3fqmpzli","file":"tests/tools/test_job_guard.py"}
+{"module":"tests.tools.test_job_guard","symbol":"run_file.read_text","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nagiszq2y5gcxg3qzzfueo7ace","file":"tests/tools/test_job_guard.py"}
 {"module":"tests.tools.test_job_guard","symbol":"run_guard","kind":"function","node_id":"function:schiste/toolhub-evolved:f7jghfoms6crlckdnepd62nr3m","file":"tests/tools/test_job_guard.py"}
 {"module":"tests.tools.test_job_guard","symbol":"run_guard","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6jcj2zayeubh3urxnfbse32zuu","file":"tests/tools/test_job_guard.py"}
 {"module":"tests.tools.test_job_guard","symbol":"run_guard","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:egayrhk6ruhvdnm5yowsyr7tma","file":"tests/tools/test_job_guard.py"}
