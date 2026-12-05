@@ -3,8 +3,8 @@
   "available": true,
   "source_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
   "indexed_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
-  "source_tree_sha256": "d8ea5d4f173f72040cb6a7ece981d10881044e1d13fe443e71405208bf25c9df",
-  "indexed_tree_sha256": "d8ea5d4f173f72040cb6a7ece981d10881044e1d13fe443e71405208bf25c9df",
+  "source_tree_sha256": "a9bcc8dfdfbc171cb5e5ba1c3bf85358eca6de98007a202d0b6805d61a016a40",
+  "indexed_tree_sha256": "a9bcc8dfdfbc171cb5e5ba1c3bf85358eca6de98007a202d0b6805d61a016a40",
   "engine_version": "0.8.26",
   "coverage_mode": "partial",
   "safe_to_use": false,
@@ -22,19 +22,19 @@
     "excluded": 12
   },
   "bytes": {
-    "discovered": 11073977,
-    "eligible": 10899242,
-    "parsed": 8673791,
+    "discovered": 11073973,
+    "eligible": 10899238,
+    "parsed": 8673787,
     "partial": 0,
     "unsupported": 40672,
     "non_code": 2184779,
     "excluded": 174735,
-    "source_read": 10593555
+    "source_read": 10593551
   },
   "by_language": {
     "javascript": {
       "files": 226,
-      "bytes": 2791829,
+      "bytes": 2791825,
       "parsed": 226,
       "partial": 0,
       "unsupported": 0,
@@ -135,7 +135,7 @@
     },
     "oxc_parser": {
       "files": 228,
-      "bytes": 2800696,
+      "bytes": 2800692,
       "parsed": 228,
       "partial": 0,
       "unsupported": 0,
