@@ -136,9 +136,14 @@ blocked.
    worktree. Run `aethyme graph status --repo .`, review
    `aethyme graph refresh plan --repo . --diff`, and authorize only its full
    digest with `aethyme graph refresh execute --repo . --confirm <plan-sha256>`.
-   Never rebuild committed fragments with an unpinned binary. If execution was
-   interrupted, use the exact `graph refresh recover --plan <plan-sha256>`
-   handoff; do not retry blindly.
+   Never rebuild committed fragments with an unpinned binary. If the pinned
+   binary reports that the shared broker database schema is newer than it
+   supports, keep the same pinned binary and set
+   `AETHYME_BROKER_DB="$AETHYME_SESSION_SCRATCH_DIR/graph-refresh-broker.db"`
+   for both the plan and execute commands inside broker-guarded exec. Reuse
+   that same session-scoped database so the exact plan digest remains available.
+   If execution was interrupted, use the exact
+   `graph refresh recover --plan <plan-sha256>` handoff; do not retry blindly.
 
    Graph support is repository opt-in. Explore never generates graph state.
    If Explore reports `graph_store_missing`, continue with its bounded manual
