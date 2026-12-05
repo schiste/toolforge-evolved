@@ -77,7 +77,15 @@ def test_a_worker_merely_running_behind_is_alarming_too():
 def test_notification_timestamp_parser_accepts_utc_and_rejects_bad_values():
     assert watchdog._parse_utc("2026-12-04T18:00:00Z") == datetime(2026, 12, 4, 18)
     assert watchdog._parse_utc("2026-12-04T18:00:00") == datetime(2026, 12, 4, 18)
+    assert watchdog._parse_utc(None) is None
+    assert watchdog._parse_utc("") is None
     assert watchdog._parse_utc("not-a-timestamp") is None
+    assert watchdog._parse_utc("0001-01-01T00:00:00+23:59") is None
+
+
+def test_alarm_signature_rejects_legacy_and_filters_malformed_entries():
+    assert watchdog._signature(None) is None
+    assert watchdog._signature([None, {}, {"name": 7, "status": "late"}, {"name": "crawler", "status": None}]) == ()
 
 
 def test_an_interrupted_guard_run_alarms_before_a_database_run_would_be_late():
