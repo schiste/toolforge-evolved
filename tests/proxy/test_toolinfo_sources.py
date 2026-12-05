@@ -199,14 +199,20 @@ def test_guard_and_fetch_helpers(monkeypatch):
     monkeypatch.setattr(toolinfo_sources.requests, "Session", lambda: FakeSession([FakeResp(b"[]")]))
     assert toolinfo_sources.fetch_toolinfo_feed_once("https://public.example/feed.json") == []
     with pytest.raises(ValueError, match="Location"):
-        toolinfo_sources.fetch_toolinfo_feed_once("https://public.example/feed.json", FakeSession([FakeResp(status=302)]))
+        toolinfo_sources.fetch_toolinfo_feed_once(
+            "https://public.example/feed.json",
+            FakeSession([FakeResp(status=302)]),
+        )
     redirect_session = FakeSession(
         [
             FakeResp(status=302, headers={"Location": "/final.json"}),
             FakeResp(b'[{"name":"next","title":"Next","description":"d","url":"https://next.example"}]'),
         ]
     )
-    assert toolinfo_sources.fetch_toolinfo_feed_once("https://public.example/feed.json", redirect_session)[0]["name"] == "next"
+    assert (
+        toolinfo_sources.fetch_toolinfo_feed_once("https://public.example/feed.json", redirect_session)[0]["name"]
+        == "next"
+    )
     assert redirect_session.calls[1][0] == "https://public.example/final.json"
     monkeypatch.setattr(outbound, "WIKIMEDIA_FEED", replace(outbound.WIKIMEDIA_FEED, max_redirects=0))
     with pytest.raises(ValueError, match="too many redirects"):
@@ -262,13 +268,14 @@ def test_index_official_crawler_sources_stores_valid_invalid_and_error_rows(monk
         return value
 
     refreshed = []
+    progress = []
     monkeypatch.setattr(toolinfo_sources, "fetch_toolinfo_feed_once", fake_fetch)
     monkeypatch.setattr(
         toolinfo_sources.graph_enrichment,
         "refresh_tool_names",
         lambda names: refreshed.extend(names),
     )
-    summary = toolinfo_sources.index_official_crawler_sources(limit=3)
+    summary = toolinfo_sources.index_official_crawler_sources(limit=3, progress=progress.append)
     assert summary == {
         "registered": 3,
         "skipped": 0,
@@ -284,6 +291,18 @@ def test_index_official_crawler_sources_stores_valid_invalid_and_error_rows(monk
         "sourceMaintainerEvidence": 0,
     }
     assert refreshed == ["valid-tool"]
+    assert [event["phase"] for event in progress] == [
+        "registry-sync",
+        "registered",
+        "fetching",
+        "fetching",
+        "attestations",
+        "graph-enrichment",
+        "complete",
+    ]
+    assert progress[3]["processed"] == 3
+    assert progress[3]["errors"] == 1
+    assert "valid-tool" not in str(progress), "progress logs must not include feed contents or tool names"
 
     with db.session_scope() as s:
         sources = {source.url: source for source in s.query(ToolinfoSource).all()}
@@ -410,10 +429,11 @@ def test_sources_for_tools_prefers_lowest_official_source_id_and_serializes():
 def test_job_main_reports_summary(monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("TOOLHUB_DB_URL", f"sqlite:///{tmp_path}/sources.sqlite3")
     monkeypatch.setenv("TOOLINFO_SOURCE_INDEX_LIMIT", "bad")
-    monkeypatch.setattr(
-        toolinfo_sources_job.toolinfo_sources,
-        "index_official_crawler_sources",
-        lambda limit=150: {
+
+    def fake_index(limit=150, *, progress=None):
+        if progress is not None:
+            progress({"phase": "complete", "fetched": 1})
+        return {
             "registered": limit,
             "skipped": 0,
             "fetched": 1,
@@ -421,10 +441,27 @@ def test_job_main_reports_summary(monkeypatch, capsys, tmp_path):
             "invalid": 0,
             "errors": 0,
             "items": 2,
-        },
-    )
+        }
+
+    monkeypatch.setattr(toolinfo_sources_job.toolinfo_sources, "index_official_crawler_sources", fake_index)
     assert toolinfo_sources_job.main() == 0
-    assert "limit=150 registered=150" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "toolinfo-sources-progress:" in output
+    assert "limit=150 registered=150" in output
     monkeypatch.setenv("TOOLINFO_SOURCE_INDEX_LIMIT", "3")
     assert toolinfo_sources_job.main() == 0
     assert "limit=3 registered=3" in capsys.readouterr().out
+
+
+def test_source_index_job_has_memory_headroom_and_unbuffered_progress():
+    lines = (ROOT / "jobs.yaml").read_text().splitlines()
+    start = next(index for index, line in enumerate(lines) if line.strip() == "- name: toolinfo-source-index")
+    block = []
+    for line in lines[start:]:
+        if block and line.strip().startswith("- name:"):
+            break
+        block.append(line)
+
+    assert any(line.strip() == "mem: 1Gi" for line in block)
+    command = next(line for line in block if line.strip().startswith("command:"))
+    assert "python -u " in command
