@@ -3,8 +3,8 @@
   "available": true,
   "source_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
   "indexed_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
-  "source_tree_sha256": "cb6fff58a548396fc6a94e57a120fb9d2b332808664f4497d5e90c0580b0c2e0",
-  "indexed_tree_sha256": "cb6fff58a548396fc6a94e57a120fb9d2b332808664f4497d5e90c0580b0c2e0",
+  "source_tree_sha256": "c1fa2eb8f3ed268fe971884c580033b162c8d67853e93231ed80ce4c55e6473a",
+  "indexed_tree_sha256": "c1fa2eb8f3ed268fe971884c580033b162c8d67853e93231ed80ce4c55e6473a",
   "engine_version": "0.8.26",
   "coverage_mode": "partial",
   "safe_to_use": false,
@@ -22,14 +22,14 @@
     "excluded": 12
   },
   "bytes": {
-    "discovered": 11074738,
-    "eligible": 10900003,
+    "discovered": 11075370,
+    "eligible": 10900635,
     "parsed": 8674180,
     "partial": 0,
     "unsupported": 40672,
-    "non_code": 2185151,
+    "non_code": 2185783,
     "excluded": 174735,
-    "source_read": 10594316
+    "source_read": 10594948
   },
   "by_language": {
     "javascript": {
@@ -52,7 +52,7 @@
     },
     "markdown": {
       "files": 52,
-      "bytes": 934879,
+      "bytes": 935511,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -126,7 +126,7 @@
   "by_parser": {
     "none": {
       "files": 111,
-      "bytes": 2185151,
+      "bytes": 2185783,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -196,7 +196,7 @@
     "calls": 35442,
     "contains": 13630,
     "defines": 356,
-    "documents": 370,
+    "documents": 371,
     "exposes": 3,
     "forwards_to": 158,
     "imports": 6551,
@@ -209,7 +209,7 @@
   },
   "edge_counts_by_category": {
     "behavioral": 35442,
-    "documentation": 370,
+    "documentation": 371,
     "structural": 20537,
     "surface_flow_edge": 9123,
     "test": 2956
