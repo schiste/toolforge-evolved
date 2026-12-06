@@ -31,7 +31,12 @@ uncommitted work, save a patch, create a linked `git worktree` from the intended
 base commit in a writable location, apply the patch there, then adopt it with
 explicit `--path` leases. Run session-scoped broker commands from that adopted
 worktree; checking status from the main checkout correctly reports no current
-session.
+session. Broker state follows the Git repository: before adopting an existing
+worktree, check `git rev-parse --git-common-dir` and run `aethyme broker status`
+from that worktree. Start adoption from the repository whose Git common
+directory owns it; adopting a worktree from a different clone can register the
+session against the wrong broker state. After adoption, confirm the worktree's
+status names the new session and branch before editing.
 
 ## Default Contract
 
