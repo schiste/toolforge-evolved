@@ -23,6 +23,21 @@ Important: `python -m src.cli ...` was removed — the Python CLI no longer
 exists, so that spelling fails outright. Use the `aethyme` binary for
 graph, task, facts, intents, analyze, enhance, and Explore.
 
+Broker worktree boundary: a plain `git clone` is not a broker-managed worktree,
+even when checked out on a task branch. Aethyme treats that clone's only
+checkout as its main checkout and refuses `broker start --adopt` there unless
+the operator explicitly authorizes work in that exact checkout. To recover
+uncommitted work, save a patch, create a linked `git worktree` from the intended
+base commit in a writable location, apply the patch there, then adopt it with
+explicit `--path` leases. Run session-scoped broker commands from that adopted
+worktree; checking status from the main checkout correctly reports no current
+session. Broker state follows the Git repository: before adopting an existing
+worktree, check `git rev-parse --git-common-dir` and run `aethyme broker status`
+from that worktree. Start adoption from the repository whose Git common
+directory owns it; adopting a worktree from a different clone can register the
+session against the wrong broker state. After adoption, confirm the worktree's
+status names the new session and branch before editing.
+
 ## Default Contract
 
 Explore is a navigation aid, not an authority: every result is verified against
