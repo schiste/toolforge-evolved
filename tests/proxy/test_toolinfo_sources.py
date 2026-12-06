@@ -387,6 +387,61 @@ def test_index_official_crawler_sources_flushes_reconciliation_in_bounded_batche
     assert summary["items"] == 3
 
 
+def test_flush_reconciliation_batch_enriches_error_names_without_attesting(monkeypatch):
+    enriched = []
+
+    def unexpected_attestation(*_args, **_kwargs):
+        pytest.fail("a batch with no changed source IDs must skip source attestation")
+
+    monkeypatch.setattr(toolinfo_sources.source_attestations, "refresh_source_ids", unexpected_attestation)
+    monkeypatch.setattr(toolinfo_sources.graph_enrichment, "refresh_tool_names", lambda names: enriched.append(names))
+    batch = toolinfo_sources._PendingReconciliation(
+        source_ids=[],
+        tool_names={"stale-tool"},
+        totals={"sources": 0},
+    )
+
+    toolinfo_sources._flush_reconciliation_batch(batch, lambda _event: None, processed=1, total_sources=1)
+
+    assert enriched == [["stale-tool"]]
+    assert batch.tool_names == set()
+
+
+def test_flush_reconciliation_batch_attests_sources_without_graph_enrichment(monkeypatch):
+    summary = {
+        "sources": 1,
+        "verified": 1,
+        "resolved": 0,
+        "unresolved": 0,
+        "conflicts": 0,
+        "tools": 0,
+        "authorEvidence": 0,
+        "maintainerEvidence": 0,
+    }
+    attested = []
+
+    def fake_refresh_source_ids(_session, source_ids, *, affected_tool_names=None):
+        attested.append((list(source_ids), affected_tool_names))
+        return summary
+
+    def unexpected_enrichment(_names):
+        pytest.fail("a batch with no affected tool names must skip graph enrichment")
+
+    monkeypatch.setattr(toolinfo_sources.source_attestations, "refresh_source_ids", fake_refresh_source_ids)
+    monkeypatch.setattr(toolinfo_sources.graph_enrichment, "refresh_tool_names", unexpected_enrichment)
+    batch = toolinfo_sources._PendingReconciliation(
+        source_ids=[17],
+        tool_names=set(),
+        totals={key: 0 for key in summary},
+    )
+
+    toolinfo_sources._flush_reconciliation_batch(batch, lambda _event: None, processed=1, total_sources=1)
+
+    assert attested == [([17], [])]
+    assert batch.totals == summary
+    assert batch.source_ids == []
+
+
 def test_index_official_crawler_sources_skips_attestation_when_content_is_unchanged(monkeypatch):
     monkeypatch.setattr(
         toolinfo_sources,
