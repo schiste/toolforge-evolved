@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Tests for official Toolhub crawler source indexing."""
 
+import hashlib
 import json
 import sys
 from dataclasses import replace
@@ -235,6 +236,22 @@ def test_item_rows_accepts_valid_object_or_array_and_rejects_invalid():
         toolinfo_sources._item_rows("bad")
 
 
+def test_items_content_hash_matches_the_previous_canonical_array_encoding():
+    payloads = [
+        {"name": "first", "title": "Café", "metadata": {"z": 1, "a": [True, None]}},
+        {"name": "second", "url": "https://example.test/"},
+    ]
+    items = [{"payload": payload} for payload in payloads]
+    previous_encoding = json.dumps(
+        payloads,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    assert toolinfo_sources._items_content_hash(items) == hashlib.sha256(previous_encoding).hexdigest()
+
+
 def test_index_official_crawler_sources_stores_valid_invalid_and_error_rows(monkeypatch):
     feeds = {
         "https://valid.example/feed.json": [
@@ -319,6 +336,55 @@ def test_index_official_crawler_sources_stores_valid_invalid_and_error_rows(monk
         assert item.tool_name == "valid-tool"
         assert item.source_url == "https://valid.example/feed.json"
         assert item.payload["description"] == "Valid"
+
+
+def test_index_official_crawler_sources_flushes_reconciliation_in_bounded_batches(monkeypatch):
+    feeds = {
+        "https://first.example/feed.json": [
+            {"name": "first-a", "title": "First A", "description": "d", "url": "https://first.example/a"},
+            {"name": "first-b", "title": "First B", "description": "d", "url": "https://first.example/b"},
+        ],
+        "https://second.example/feed.json": [
+            {"name": "second-a", "title": "Second A", "description": "d", "url": "https://second.example/a"},
+        ],
+    }
+    monkeypatch.setattr(
+        toolinfo_sources,
+        "official_crawler_url_rows",
+        lambda: [{"id": index, "url": url} for index, url in enumerate(feeds, start=1)],
+    )
+    monkeypatch.setattr(toolinfo_sources, "fetch_toolinfo_feed_once", lambda url, _session=None: feeds[url])
+    monkeypatch.setattr(toolinfo_sources, "RECONCILIATION_FLUSH_TOOL_NAMES", 1)
+    attestation_batches = []
+    enrichment_batches = []
+
+    def fake_refresh_source_ids(_session, source_ids, *, affected_tool_names=None):
+        attestation_batches.append((list(source_ids), sorted(affected_tool_names or [])))
+        return {
+            "sources": len(source_ids),
+            "verified": len(source_ids),
+            "resolved": 0,
+            "unresolved": 0,
+            "conflicts": 0,
+            "tools": 0,
+            "authorEvidence": 0,
+            "maintainerEvidence": 0,
+        }
+
+    monkeypatch.setattr(toolinfo_sources.source_attestations, "refresh_source_ids", fake_refresh_source_ids)
+    monkeypatch.setattr(
+        toolinfo_sources.graph_enrichment,
+        "refresh_tool_names",
+        lambda names: enrichment_batches.append(list(names)),
+    )
+
+    summary = toolinfo_sources.index_official_crawler_sources(limit=2)
+
+    assert attestation_batches == [([1], ["first-a", "first-b"]), ([2], ["second-a"])]
+    assert enrichment_batches == [["first-a", "first-b"], ["second-a"]]
+    assert summary["attestedSources"] == 2
+    assert summary["verifiedAuthorBindings"] == 2
+    assert summary["items"] == 3
 
 
 def test_index_official_crawler_sources_skips_attestation_when_content_is_unchanged(monkeypatch):

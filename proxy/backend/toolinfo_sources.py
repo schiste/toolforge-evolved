@@ -4,7 +4,9 @@
 import hashlib
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import chain
 from urllib.parse import unquote, urlparse
 
 import requests
@@ -25,6 +27,12 @@ from backend.sync import SOURCE_OFFICIAL, SYNC_ERROR, SYNC_OFFICIAL, clean_error
 UA = "toolhub-evolved-source-indexer/1.0 (https://toolhub-evolved.toolforge.org; christophe@aeptus.com)"
 MAX_ITEMS_PER_SOURCE = 10000
 MAX_URL = 2000
+# Flush relationship/projection work before the whole crawler pass accumulates.
+# Thresholds are checked after each feed, so one replacement can contribute up
+# to 2 * MAX_ITEMS_PER_SOURCE names from its previous and current generations;
+# the feed body and accepted item count have independent hard caps.
+RECONCILIATION_FLUSH_SOURCE_COUNT = 10
+RECONCILIATION_FLUSH_TOOL_NAMES = 2000
 _CALLER = outbound.Caller(UA, "application/json", "only public http or https crawler URLs are indexed")
 SOURCE_STATUS_PENDING = "pending"
 SOURCE_STATUS_VALID = "valid"
@@ -232,19 +240,27 @@ def _mark_source_error(source_id: int, error: str) -> list[str]:
     return affected_names
 
 
+def _items_content_hash(items: list[dict]) -> str:
+    """Hash the canonical item array without materializing another full JSON body."""
+    digest = hashlib.sha256()
+    digest.update(b"[")
+    encoder = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    for index, item in enumerate(items):
+        if index:
+            digest.update(b",")
+        for chunk in encoder.iterencode(item["payload"]):
+            digest.update(chunk.encode("utf-8"))
+    digest.update(b"]")
+    return digest.hexdigest()
+
+
 def _store_source_items(source_id: int, items: list[dict]) -> tuple[int, list[str]]:
     now = utcnow()
     with db.session_scope() as s:
         source = s.get(ToolinfoSource, source_id)
         if source is None:
             return 0, []
-        content = json.dumps(
-            [item["payload"] for item in items],
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-        ).encode("utf-8")
-        content_hash = hashlib.sha256(content).hexdigest()
+        content_hash = _items_content_hash(items)
         previous_generation = s.execute(
             select(ToolinfoSourceGeneration)
             .where(ToolinfoSourceGeneration.source_id == source_id)
@@ -287,7 +303,7 @@ def _store_source_items(source_id: int, items: list[dict]) -> tuple[int, list[st
                 )
             )
         item_count = len(items)
-    changed_names = list(dict.fromkeys([*previous_names, *(item["tool_name"] for item in items)]))
+    changed_names = list(dict.fromkeys(chain(previous_names, (item["tool_name"] for item in items))))
     return item_count, changed_names
 
 
@@ -312,6 +328,56 @@ def _source_needs_attestation(source_id: int) -> bool:
         return s.get(ToolinfoSourceAttestation, source_id) is None
 
 
+@dataclass
+class _PendingReconciliation:
+    source_ids: list[int]
+    tool_names: set[str]
+    totals: dict[str, int]
+
+
+def _flush_reconciliation_batch(
+    batch: _PendingReconciliation,
+    report: Callable[[dict[str, int | str]], None],
+    *,
+    processed: int,
+    total_sources: int,
+) -> None:
+    """Refresh source relationships and graph facets for one bounded batch."""
+    if not batch.source_ids and not batch.tool_names:
+        return
+    batch_source_ids = list(batch.source_ids)
+    batch_tool_names = sorted(batch.tool_names)
+    report(
+        {
+            "phase": "attestations",
+            "processed": processed,
+            "total": total_sources,
+            "batchSources": len(batch_source_ids),
+            "batchToolNames": len(batch_tool_names),
+        }
+    )
+    if batch_source_ids:
+        with db.session_scope() as s:
+            summary = source_attestations.refresh_source_ids(
+                s,
+                batch_source_ids,
+                affected_tool_names=batch_tool_names,
+            )
+        for key in batch.totals:
+            batch.totals[key] += summary[key]
+    report(
+        {
+            "phase": "graph-enrichment",
+            "processed": processed,
+            "batchToolNames": len(batch_tool_names),
+        }
+    )
+    if batch_tool_names:
+        graph_enrichment.refresh_tool_names(batch_tool_names)
+    batch.source_ids.clear()
+    batch.tool_names.clear()
+
+
 def index_official_crawler_sources(
     limit: int = 150,
     *,
@@ -330,8 +396,20 @@ def index_official_crawler_sources(
     report({"phase": "registry-sync"})
     registry = sync_registered_sources()
     fetched = valid = invalid = errors = items = 0
-    changed_names: set[str] = set()
-    changed_source_ids: list[int] = []
+    batch = _PendingReconciliation(
+        source_ids=[],
+        tool_names=set(),
+        totals={
+            "sources": 0,
+            "verified": 0,
+            "resolved": 0,
+            "unresolved": 0,
+            "conflicts": 0,
+            "tools": 0,
+            "authorEvidence": 0,
+            "maintainerEvidence": 0,
+        },
+    )
     targets = _source_targets(max(1, limit))
     report({"phase": "registered", **registry})
     report(
@@ -354,24 +432,36 @@ def index_official_crawler_sources(
                 item_rows = _item_rows(data)
                 item_count, source_names = _store_source_items(source_id, item_rows)
             except (requests.RequestException, TypeError, ValueError, json.JSONDecodeError) as exc:
-                changed_names.update(_mark_source_error(source_id, str(exc)))
+                batch.tool_names.update(_mark_source_error(source_id, str(exc)))
                 fetched += 1
                 errors += 1
             else:
                 fetched += 1
                 items += item_count
                 if source_names or _source_needs_attestation(source_id):
-                    changed_names.update(source_names)
-                    changed_source_ids.append(source_id)
+                    batch.tool_names.update(source_names)
+                    source_names.clear()
+                    batch.source_ids.append(source_id)
                 if item_count:
                     valid += 1
                 else:
                     invalid += 1
             finally:
                 # Avoid holding one feed's full parsed payload while the next
-                # bounded response is being downloaded and decoded.
+                # bounded response is being downloaded and decoded. Flush
+                # relationship work only after releasing these references.
                 data = None
                 item_rows = None
+            if (
+                len(batch.tool_names) >= RECONCILIATION_FLUSH_TOOL_NAMES
+                or len(batch.source_ids) >= RECONCILIATION_FLUSH_SOURCE_COUNT
+            ):
+                _flush_reconciliation_batch(
+                    batch,
+                    report,
+                    processed=index,
+                    total_sources=len(targets),
+                )
             report(
                 {
                     "phase": "fetching",
@@ -383,24 +473,12 @@ def index_official_crawler_sources(
                     "items": items,
                 }
             )
-    changed_tool_names = sorted(changed_names)
-    del changed_names
-    report(
-        {
-            "phase": "attestations",
-            "processed": len(targets),
-            "changedSources": len(changed_source_ids),
-            "changedToolNames": len(changed_tool_names),
-        }
+    _flush_reconciliation_batch(
+        batch,
+        report,
+        processed=len(targets),
+        total_sources=len(targets),
     )
-    with db.session_scope() as s:
-        attestation_summary = source_attestations.refresh_source_ids(
-            s,
-            changed_source_ids,
-            affected_tool_names=changed_tool_names,
-        )
-    report({"phase": "graph-enrichment", "changedToolNames": len(changed_tool_names)})
-    graph_enrichment.refresh_tool_names(changed_tool_names)
     report(
         {
             "phase": "complete",
@@ -419,11 +497,11 @@ def index_official_crawler_sources(
         "invalid": invalid,
         "errors": errors,
         "items": items,
-        "attestedSources": attestation_summary["sources"],
-        "verifiedAuthorBindings": attestation_summary["verified"],
-        "sourceConflicts": attestation_summary["conflicts"],
-        "sourceAuthorEvidence": attestation_summary["authorEvidence"],
-        "sourceMaintainerEvidence": attestation_summary["maintainerEvidence"],
+        "attestedSources": batch.totals["sources"],
+        "verifiedAuthorBindings": batch.totals["verified"],
+        "sourceConflicts": batch.totals["conflicts"],
+        "sourceAuthorEvidence": batch.totals["authorEvidence"],
+        "sourceMaintainerEvidence": batch.totals["maintainerEvidence"],
     }
 
 

@@ -37,9 +37,11 @@
   # discovery remains a secondary self-hosted metadata check.
   command: exec /data/project/toolhub-evolved/repo/tools/job_guard.sh --job-name toolinfo-source-index -- /usr/bin/env TOOLINFO_SOURCE_INDEX_LIMIT=150 /data/project/toolhub-evolved/www/python/venv/bin/python -u /data/project/toolhub-evolved/repo/proxy/toolinfo_sources.py
   image: python3.13
-  # 1Gi gives the bounded feed indexer more room after an OOMKilled run. The
-  # failed pod's metrics had expired, so keep its fetch strategy unchanged and
-  # retain aggregate progress lines to identify where a later run stops.
+  # Keep the 1Gi limit: the successful 2026-12-06 run reported a 152MiB process
+  # high-water mark, while the four OOMKilled pods have no retained metrics.
+  # That successful run is not a bound for the failed runs, so the indexer now
+  # flushes reconciliation after 10 changed sources or 2,000 distinct names;
+  # each feed is separately capped at 8 MiB and 10,000 items.
   mem: 1Gi
   schedule: "11 */6 * * *"
   # 900s against a measured max of 392s over the last twelve runs (median

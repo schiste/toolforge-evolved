@@ -895,6 +895,13 @@ endpoint has no retained stream, inspect the paths shown by
 each phase and after each completed feed. Checkpoints include aggregate counts
 and the process high-water RSS in MiB, but no feed URLs or tool names. If a run
 stops, the last checkpoint narrows it to the next feed or final enrichment.
+Attestation and graph-enrichment checkpoints also report `batchSources` and
+`batchToolNames`; work flushes after 10 changed sources or 2,000 distinct tool
+names are queued. The check runs after each feed; a changed feed may contribute
+both removed names from its previous generation and up to 10,000 current items,
+so its name count can exceed the threshold. Each feed body is capped at 8 MiB.
+`peakRssMiB` is sampled at the checkpoint, so it cannot show memory allocated
+later in a phase that is killed before its next checkpoint.
 
 Every scheduled job is wrapped by `tools/job_guard.sh`. A non-zero child exit
 increments that job's consecutive-failure streak; the third consecutive failure
