@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -20,6 +21,7 @@ from backend import (
     catalog_statistics,
     db,
     identity_graph,
+    job_contract,
     job_runner,
     people_policy,
     people_reconcile,
@@ -67,7 +69,7 @@ EARLIEST_IDENTITY_CHANGE = datetime(1970, 1, 1)  # noqa: DTZ001 - database times
 
 
 class ProjectionRefreshDeferredError(RuntimeError):
-    """Raised when another worker owns one required input projection."""
+    """Raised when a required input or the identity writer is not ready."""
 
 
 def _iso(value: Any) -> str | None:  # noqa: ANN401 - datetime helper
@@ -133,6 +135,9 @@ def _parallel_sync(plan: dict[str, bool]) -> dict[str, dict[str, Any]]:
     locked = [name for name, result in results.items() if result.get("status") == "locked"]
     if locked:
         raise ProjectionRefreshDeferredError("projection already refreshing: " + ", ".join(sorted(locked)))
+    if results.get("catalog", {}).get("completed") is False:
+        reason = "catalog backfill has not completed"
+        raise ProjectionRefreshDeferredError(reason)
     return results
 
 
@@ -177,7 +182,8 @@ def _drain_canonical_retirements() -> dict[str, Any]:
 def _publish_identity_projection(fingerprint: str, *, changed_since: datetime) -> dict[str, Any]:
     with db.advisory_lock("toolhub-evolved:people-reconcile") as acquired:
         if not acquired:
-            return {"status": "locked", "published": False}
+            reason = "identity publication already running"
+            raise ProjectionRefreshDeferredError(reason)
         with db.session_scope() as session:
             people = people_reconcile.run(
                 session,
@@ -207,7 +213,7 @@ def _timed(call: Callable[[], Any]) -> tuple[Any, int]:
     return call(), round((time.monotonic() - started) * 1000)
 
 
-def run(
+def run(  # noqa: PLR0915 - orchestration stages are reported separately
     *, force: bool = False, full_sources: bool = False, max_age_seconds: int = DEFAULT_MAX_AGE_SECONDS
 ) -> dict[str, Any]:
     """Refresh inputs concurrently, then atomically publish one derived graph."""
@@ -215,11 +221,11 @@ def run(
     report: dict[str, Any] = {
         "status": "running",
         "startedAt": _iso(started_at),
-        "failurePhase": None,
+        "failurePhase": "setup",
         "stages": {},
     }
-    _persist(report)
     try:
+        _persist(report)
         report["failurePhase"] = "parallel-sync"
         plan = _sync_plan(max_age_seconds, force=force)
         sync, duration = _timed(lambda: _parallel_sync(plan))
@@ -264,20 +270,28 @@ def run(
         report["status"] = "completed"
         report["failurePhase"] = None
     except ProjectionRefreshDeferredError as error:
-        # Another refresh owns one or more complete input generations. This is
-        # the same healthy overlap semantics as every other advisory-locked
-        # worker: preserve the reason for operators, then let the owner finish.
+        # An input or writer is still in progress. Preserve the reason for
+        # operators and let the next pass use the completed generation.
         report["status"] = "deferred"
         report["failurePhase"] = None
         report["reason"] = str(error)[:2000]
     except Exception as error:
-        report["status"] = "failed"
-        report["error"] = str(error)[:2000]
+        report.update(job_runner.publish_failure("projection-refresh", report["failurePhase"], error))
         raise
     finally:
         report["completedAt"] = _iso(utcnow())
         report["durationMs"] = round((utcnow() - started_at).total_seconds() * 1000)
-        _persist(report)
+        if report["status"] == "failed":
+            # The diagnostic write can hit the same outage as the original
+            # stage. Do not replace that stage's traceback with a second one.
+            with contextlib.suppress(Exception):
+                _persist(report)
+        else:
+            try:
+                _persist(report)
+            except Exception as error:
+                job_runner.publish_failure("projection-refresh", "persist-report", error)
+                raise
     return report
 
 
@@ -296,7 +310,11 @@ def main(argv: list[str] | None = None) -> int:
     job_runner.configure(concurrency=PARALLEL_SYNC_WORKERS, takes_lock=True)
     report = run(force=args.force, full_sources=args.full_sources, max_age_seconds=args.max_age_seconds)
     sys.stdout.write("projection-refresh: " + json.dumps(report, sort_keys=True) + "\n")
-    return 0
+    # Only the guard interprets exit 75 as an ordinary overlap, not Toolforge
+    # itself; direct and deploy-triggered jobs keep their existing contract.
+    if report["status"] == "deferred" and os.environ.get("TOOLHUB_JOB_SUMMARY_FILE"):
+        return job_contract.EXIT_SKIPPED
+    return job_contract.EXIT_OK
 
 
 if __name__ == "__main__":  # pragma: no cover - operator entrypoint

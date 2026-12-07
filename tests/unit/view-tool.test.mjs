@@ -104,32 +104,43 @@ function hasExactMetadataUrl(html, expectedUrl) {
 }
 
 async function mountedDetailHtml(view, name) {
-	const originalRequestIdleCallback = window.requestIdleCallback;
+	// Load the mock factories before the mount starts its scheduler.
+	await Promise.all([
+		import("../../public_html/lib/core/similarity.js"),
+		import("../../public_html/lib/core/graph.js"),
+		import("../../public_html/lib/organisms/force-graph.js"),
+		import("../../public_html/lib/organisms/quickview.js")
+	]);
+	const originalIdleCallback = Object.getOwnPropertyDescriptor(window, "requestIdleCallback");
 	const originalRequestAnimationFrame = window.requestAnimationFrame;
 	const originalPath = window.location.pathname;
-	window.requestIdleCallback = (callback) =>
-		setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 0 }), 0);
-	window.requestAnimationFrame = (callback) => setTimeout(() => callback(performance.now()), 0);
-	vi.useFakeTimers();
+	window.requestIdleCallback = (callback) => {
+		callback({ didTimeout: false, timeRemaining: () => 0 });
+		return 0;
+	};
+	window.requestAnimationFrame = (callback) => {
+		callback(performance.now());
+		return 0;
+	};
 	try {
 		window.history.replaceState({}, "", `/tools/${name}`);
 		document.body.innerHTML = view.html;
-		view.mount();
-		await vi.advanceTimersByTimeAsync(3000);
-		// Lazy detail modules can resolve across several scheduler turns when the
-		// full suite is loading modules concurrently. Drain that bounded chain
-		// instead of assuming two microtasks are always enough.
-		for (let attempt = 0; attempt < 5; attempt += 1) {
-			if (typeof vi.dynamicImportSettled === "function") await vi.dynamicImportSettled();
-			await vi.runOnlyPendingTimersAsync();
-			await Promise.resolve();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			view.mount();
+			vi.advanceTimersByTime(3000);
+		} finally {
+			vi.useRealTimers();
 		}
+		// The secondary panels load through chained dynamic imports. Let those
+		// finish after restoring real timers before asserting on the mounted DOM.
+		await vi.dynamicImportSettled();
 		return document.body.innerHTML;
 	} finally {
 		window.history.replaceState({}, "", originalPath);
-		window.requestIdleCallback = originalRequestIdleCallback;
+		if (originalIdleCallback) Object.defineProperty(window, "requestIdleCallback", originalIdleCallback);
+		else delete window.requestIdleCallback;
 		window.requestAnimationFrame = originalRequestAnimationFrame;
-		vi.useRealTimers();
 	}
 }
 
@@ -627,6 +638,19 @@ test("viewTool minimal (signed out, sparse fields, no related, no ego)", async (
 	assert.ok(!r.html.includes("thanks__agg"));
 	assert.ok(!r.html.includes("views experimental"));
 	assert.ok(!r.html.includes("Usage <span"));
+});
+
+test("viewTool links approved skill relationships to their catalog details", async () => {
+	h.getTool.mockResolvedValue(
+		toolFixture("minimal", {
+			relatedArtifacts: [{ name: "Find <tools>", evolved: { artifact_id: "skill:example/find-tools" } }]
+		})
+	);
+	const result = await tool.viewTool("minimal");
+	document.body.innerHTML = result.html;
+	const link = document.querySelector('[aria-labelledby="related-skills-title"] a');
+	assert.equal(link.textContent, "Find <tools>");
+	assert.equal(link.getAttribute("href"), "/skills?artifact_id=skill%3Aexample%2Ffind-tools");
 });
 
 test("viewTool renders per-field lang attributes from Toolhub language metadata", async () => {
@@ -1402,7 +1426,11 @@ test("viewToolDiff renders each patch operation as a readable field change", asy
 		operations: [
 			{ op: "replace", path: "/title", value: "Authors of a page" },
 			{ op: "remove", path: "/keywords/1" },
-			{ op: "add", path: "/author/0/name", value: "Maciej Jaros" }
+			{ op: "add", path: "/author/0/name", value: "Maciej Jaros" },
+			{ op: "move", from: "/keywords/1", path: "/keywords/0" },
+			{ op: "copy", from: "/url", path: "/source" },
+			{ op: "test", path: "", value: { title: "<example>" } },
+			{ op: "custom", path: "/description" }
 		]
 	});
 
@@ -1416,6 +1444,19 @@ test("viewToolDiff renders each patch operation as a readable field change", asy
 	assert.ok(r.html.includes("keywords › item 2"), r.html);
 	assert.ok(r.html.includes("author › item 1 › name"), r.html);
 	assert.ok(r.html.includes("Nux") && r.html.includes("Toolhub"), "both revision bylines");
+	const template = document.createElement("template");
+	template.innerHTML = r.html;
+	const rows = [...template.content.querySelectorAll(".tool-diff tbody tr")];
+	assert.deepEqual(
+		rows.slice(3).map((row) => Array.from(row.querySelectorAll("td"), (cell) => cell.textContent.trim())),
+		[
+			["Moved", "keywords › item 1", ""],
+			["Copied", "source", ""],
+			["Checked", "whole record", '{\n "title": "<example>"\n}'],
+			["custom", "description", ""]
+		]
+	);
+	assert.equal(rows[5].querySelector(".tool-diff__value").children.length, 0);
 });
 
 test("viewToolDiff asks the replica for the diff of exactly the two revisions routed to it", async () => {

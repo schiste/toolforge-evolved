@@ -25,6 +25,8 @@ toolhub_http_request_duration_seconds_bucket{le="0.05"} 50
 toolhub_http_request_duration_seconds_bucket{le="0.5"} 94
 toolhub_http_request_duration_seconds_bucket{le="1"} 100
 toolhub_http_request_duration_seconds_bucket{le="+Inf"} 100
+toolhub_http_requests_over_500ms_total{method="GET",route="/"} 6
+toolhub_http_requests_over_500ms_total{method="GET",route="/livez"} 0
 toolhub_http_request_duration_seconds_sum 10
 toolhub_http_request_duration_seconds_count 100
 """
@@ -37,6 +39,7 @@ def test_metrics_parser_and_alert_thresholds_are_exact() -> None:
         "serverErrorTotal": 2,
         "serverErrorsByRoute": [{"method": "GET", "route": "/", "count": 2}],
         "serverErrorsByRouteSource": "lifetime",
+        "slowRequestsByRoute": [{"method": "GET", "route": "/", "count": 6}],
         "serverErrorShare": 0.02,
         "p95UpperBoundSeconds": 1.0,
         "processUptimeSeconds": 120.0,
@@ -389,6 +392,7 @@ def test_a_scheduled_run_advances_the_baseline_it_measured_against(
         "requestTotal": 60,
         "serverErrorTotal": 1,
         "serverErrorsByRoute": [{"method": "GET", "route": "/", "count": 1}],
+        "slowRequestsByRoute": [{"method": "GET", "route": "/", "count": 4}],
         "processUptimeSeconds": 60,
         "latencyBuckets": {"0.05": 30.0, "0.5": 56.0, "1": 60.0, "+Inf": 60.0},
         "durationCount": 60.0,
@@ -403,6 +407,8 @@ def test_a_scheduled_run_advances_the_baseline_it_measured_against(
     assert report["metrics"]["windowSource"] == "interval"
     assert report["metrics"]["windowServerErrorsByRoute"] == [{"method": "GET", "route": "/", "count": 1}]
     assert report["metrics"]["windowServerErrorsByRouteSource"] == "interval"
+    assert report["metrics"]["windowSlowRequestsByRoute"] == [{"method": "GET", "route": "/", "count": 2}]
+    assert report["metrics"]["windowSlowRequestsByRouteSource"] == "interval"
     assert report["metrics"]["windowRequestTotal"] == 40
     assert report["metrics"]["windowServerErrorTotal"] == 1
     # 40 requests in the interval, 20 of them over 0.05s and 2 over 0.5s: the
@@ -417,6 +423,7 @@ def test_a_scheduled_run_advances_the_baseline_it_measured_against(
                 "requestTotal": 100,
                 "serverErrorTotal": 2,
                 "serverErrorsByRoute": [{"method": "GET", "route": "/", "count": 2}],
+                "slowRequestsByRoute": [{"method": "GET", "route": "/", "count": 6}],
                 "processUptimeSeconds": 120.0,
                 "latencyBuckets": {"0.05": 50.0, "0.5": 94.0, "1": 100.0, "+Inf": 100.0},
                 "durationCount": 100.0,
@@ -609,3 +616,15 @@ def test_an_operator_run_without_a_baseline_still_evaluates_latency() -> None:
     )
 
     assert [alert.code for alert in alerts] == ["http-p95"]
+
+
+def test_latency_breakdown_labels_missing_exporter_and_older_baseline() -> None:
+    prior = _metrics(80, 0)
+    old_exporter = monitor.apply_window(_metrics(120, 0), {"4101": prior})
+    assert old_exporter["windowSlowRequestsByRoute"] is None
+    assert old_exporter["windowSlowRequestsByRouteSource"] == "unavailable"
+
+    current = {**_metrics(120, 0), "slowRequestsByRoute": [{"method": "GET", "route": "/mcp", "count": 8}]}
+    first_new_exporter = monitor.apply_window(current, {"4101": prior})
+    assert first_new_exporter["windowSlowRequestsByRoute"] == current["slowRequestsByRoute"]
+    assert first_new_exporter["windowSlowRequestsByRouteSource"] == "lifetime"

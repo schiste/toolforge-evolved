@@ -45,3 +45,14 @@ test("output that is not JSON is treated as an outage, not as a pass", () => {
 test("a report without vulnerability metadata is reported rather than interpreted", () => {
 	assert.equal(verdict(JSON.stringify({ auditReportVersion: 2 })).reason, "unrecognized-report");
 });
+
+test("a braces finding still reported by npm blocks after retiring the waiver", () => {
+	const raw = JSON.stringify({
+		vulnerabilities: {
+			braces: { severity: "high", via: [{ url: "https://github.com/advisories/GHSA-vfj7-8cjw-p6xm" }] }
+		},
+		metadata: { vulnerabilities: { high: 1 } }
+	});
+	assert.equal(verdict(raw).reason, "vulnerable");
+	assert.equal(verdict(raw).ok, false);
+});

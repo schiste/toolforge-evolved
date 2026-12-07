@@ -3,8 +3,11 @@
 import json
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
+import pytest
+import requests
 from sqlalchemy.exc import SQLAlchemyError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -303,6 +306,74 @@ def test_ingest_skips_revisions_it_has_already_resolved(monkeypatch) -> None:
     assert counts == {"pending": 1, "named": 1, "uneventful": 0, "unreadable": 0}
 
 
+@pytest.mark.parametrize(
+    "error",
+    [requests.Timeout("upstream timed out"), list_revisions.toolhub.ToolhubAPIError(503, {})],
+)
+def test_ingest_retries_transient_diffs_after_cooldown_without_delaying_new_revisions(monkeypatch, error) -> None:
+    _fresh_db()
+    now = datetime(2026, 8, 20, 10)
+    monkeypatch.setattr(list_revisions, "utcnow", lambda: now)
+    rows = [_row(2, stamp="2026-08-20T10:00:00Z", parent=1)]
+
+    def fail(_path, *, read_cache):
+        assert read_cache is False
+        raise error
+
+    monkeypatch.setattr(list_revisions.toolhub, "public_api_get", fail)
+    assert list_revisions.ingest(rows)["unreadable"] == 1
+    assert list_revisions.pending_revisions(rows) == []
+
+    now += list_revisions.RETRY_AFTER
+    rows.insert(0, _row(3, stamp="2026-08-20T11:00:00Z", parent=2))
+    assert list_revisions.pending_revisions(rows, limit=1) == [(3, 861, 2)]
+
+    upstream = _Upstream({(1, 2): {"operations": [{"op": "add", "path": "/tools/-", "value": "beta"}]}})
+    _install(monkeypatch, upstream)
+    assert list_revisions.ingest(rows[1:])["named"] == 1
+    with db.session_scope() as session:
+        changed = session.get(ListRevisionChange, 2)
+        assert changed.added == ["beta"]
+        assert changed.last_error is None
+    assert list_revisions.pending_revisions(rows[1:]) == []
+
+
+
+@pytest.mark.parametrize(
+    "stamp", ["2026-08-12T10:00:00Z", "invalid", "2026-08-22T10:00:00Z", "0001-01-01T00:00:00+01:00"]
+)
+def test_ingest_does_not_retry_old_or_undated_revisions_from_retained_pages(monkeypatch, stamp) -> None:
+    _fresh_db()
+    now = datetime(2026, 8, 20, 10)
+    monkeypatch.setattr(list_revisions, "utcnow", lambda: now)
+    rows = [_row(2, stamp=stamp, parent=1)]
+
+    def fail(_path, *, read_cache):
+        assert read_cache is False
+        raise requests.Timeout("upstream timed out")
+
+    monkeypatch.setattr(list_revisions.toolhub, "public_api_get", fail)
+    assert list_revisions.ingest(rows)["unreadable"] == 1
+    now += list_revisions.RETRY_AFTER
+    assert list_revisions.pending_revisions(rows) == []
+
+
+def test_ingest_does_not_retry_permanently_missing_diffs(monkeypatch) -> None:
+    _fresh_db()
+    now = datetime(2026, 8, 20, 10)
+    monkeypatch.setattr(list_revisions, "utcnow", lambda: now)
+    rows = [_row(2, stamp="2026-08-20T10:00:00Z", parent=1)]
+
+    def missing(_path, *, read_cache):
+        assert read_cache is False
+        raise list_revisions.toolhub.ToolhubAPIError(404, {})
+
+    monkeypatch.setattr(list_revisions.toolhub, "public_api_get", missing)
+    assert list_revisions.ingest(rows)["unreadable"] == 1
+    now += list_revisions.RETRY_AFTER
+    assert list_revisions.pending_revisions(rows) == []
+
+
 def test_ingest_resolves_the_newest_revisions_first(monkeypatch) -> None:
     _fresh_db()
     _install(monkeypatch, _Upstream({}))
@@ -428,7 +499,7 @@ def test_a_patch_that_names_no_tool_is_recorded_as_having_changed_none(monkeypat
         assert session.get(ListRevisionChange, 6).added == []
 
 
-def test_a_write_that_fails_still_reports_what_the_diff_said(monkeypatch) -> None:
+def test_a_failed_revision_write_surfaces_to_the_worker(monkeypatch) -> None:
     _fresh_db()
     upstream = _Upstream({(5, 6): {"operations": [{"op": "add", "path": "/tools/-", "value": "beta"}]}})
     _install(monkeypatch, upstream)
@@ -438,9 +509,8 @@ def test_a_write_that_fails_still_reports_what_the_diff_said(monkeypatch) -> Non
 
     monkeypatch.setattr(list_revisions.db, "session_scope", unreachable)
 
-    # The caller's tally stays true to the diff it read; the row is simply not
-    # persisted, and the next run resolves it again.
-    assert list_revisions.resolve_revision(861, 6, 5) == ""
+    with pytest.raises(SQLAlchemyError, match="write blocked"):
+        list_revisions.resolve_revision(861, 6, 5)
 
 
 def test_pending_revisions_ignores_rows_that_are_not_upstream_list_revisions() -> None:

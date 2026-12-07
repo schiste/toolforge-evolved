@@ -168,7 +168,9 @@ export async function initWhatsNew() {
 	releaseData = await backendGetJson("/data/deployments.json");
 	if (!releaseData) return;
 	const hasRelease = Boolean(latestDeployment());
-	if (whatsNewForced() || (hasRelease && !whatsNewNever() && !whatsNewCollapsed())) openWhatsNew();
+	const section = location.pathname.split("/")[1];
+	const searchPage = section === "search" || section === "skills";
+	if (whatsNewForced() || (hasRelease && !searchPage && !whatsNewNever() && !whatsNewCollapsed())) openWhatsNew();
 	else if (hasRelease && !whatsNewNever()) showCollapsedWhatsNew();
 }
 

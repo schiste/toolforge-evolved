@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Worker status is judged against each job's own schedule, not a global one."""
 
+import os
 import re
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,7 +23,8 @@ RECORDER = ROOT / "tools" / "job_run_record.py"
 
 
 @pytest.fixture(autouse=True)
-def fresh_db():
+def fresh_db(monkeypatch, tmp_path):
+    monkeypatch.setenv("TOOLHUB_JOB_GUARD_DIR", str(tmp_path / "guard"))
     db.configure("sqlite://")
     db.init_schema()
 
@@ -137,6 +140,11 @@ def test_status_treats_an_unknown_schedule_as_failing_or_unknown():
     assert workers._status(job, succeeded_run, 0.0) == workers.STATUS_UNKNOWN
 
 
+def test_guard_status_ignores_invalid_worker_names_without_reading_guard_files():
+    job = job_catalog.ScheduledJob(name="../unsafe", schedule="nonsense", description="", timeout_seconds=0)
+    assert workers._guard_status(job, datetime.now(tz=UTC).replace(tzinfo=None)) == {}
+
+
 def test_a_run_silent_for_a_few_periods_is_late_but_not_stalled():
     with db.session_scope() as session:
         # crawler runs hourly (period=60): 200 minutes is >= LATE_PERIODS*60
@@ -162,6 +170,69 @@ def test_a_job_with_no_recorded_run_is_unknown_rather_than_broken():
     assert row["status"] == workers.STATUS_UNKNOWN
     assert row["lastRunAt"] == ""
     assert row["recentRuns"] == []
+
+
+def test_a_recent_guard_heartbeat_marks_the_worker_as_running():
+    guard_dir = Path(os.environ["TOOLHUB_JOB_GUARD_DIR"])
+    lock_dir = guard_dir / ".toolinfo-source-index.lock"
+    lock_dir.mkdir(parents=True)
+    started_at = int(time.time()) - 120
+    (guard_dir / ".toolinfo-source-index.run").write_text(str(started_at))
+
+    with db.session_scope() as session:
+        _run(session, "toolinfo-source-index", minutes_ago=7 * 60)
+        session.flush()
+        payload = workers.snapshot(session)
+
+    row = _worker(payload, "toolinfo-source-index")
+    assert row["status"] == workers.STATUS_RUNNING
+    assert row["currentRunStartedAt"]
+    assert row["guardHeartbeatAgeSeconds"] < workers.GUARD_STALE_AFTER_SECONDS
+
+
+def test_a_stale_guard_heartbeat_marks_an_unrecorded_run_interrupted():
+    guard_dir = Path(os.environ["TOOLHUB_JOB_GUARD_DIR"])
+    lock_dir = guard_dir / ".toolinfo-source-index.lock"
+    lock_dir.mkdir(parents=True)
+    started_at = int(time.time()) - 10 * 60
+    (guard_dir / ".toolinfo-source-index.run").write_text(str(started_at))
+    stale_at = time.time() - workers.GUARD_STALE_AFTER_SECONDS
+    os.utime(lock_dir, (stale_at, stale_at))
+
+    with db.session_scope() as session:
+        payload = workers.snapshot(session)
+
+    row = _worker(payload, "toolinfo-source-index")
+    assert row["status"] == workers.STATUS_INTERRUPTED
+    assert row["currentRunStartedAt"]
+    assert row["guardHeartbeatAgeSeconds"] >= workers.GUARD_STALE_AFTER_SECONDS
+
+
+def test_a_malformed_guard_run_marker_does_not_break_the_worker_endpoint():
+    guard_dir = Path(os.environ["TOOLHUB_JOB_GUARD_DIR"])
+    lock_dir = guard_dir / ".toolinfo-source-index.lock"
+    lock_dir.mkdir(parents=True)
+    (guard_dir / ".toolinfo-source-index.run").write_bytes(b"\xff")
+
+    with db.session_scope() as session:
+        payload = workers.snapshot(session)
+
+    row = _worker(payload, "toolinfo-source-index")
+    assert row["status"] == workers.STATUS_RUNNING
+    assert row["currentRunStartedAt"] == ""
+
+
+def test_a_disabled_guard_breaker_is_exposed_as_a_worker_failure():
+    guard_dir = Path(os.environ["TOOLHUB_JOB_GUARD_DIR"])
+    guard_dir.mkdir()
+    (guard_dir / "toolinfo-source-index.state").write_text("failure_streak=3\ndisabled=1\n")
+
+    with db.session_scope() as session:
+        payload = workers.snapshot(session)
+
+    row = _worker(payload, "toolinfo-source-index")
+    assert row["status"] == workers.STATUS_DISABLED
+    assert "disabled" in payload["definitions"][workers.STATUS_DISABLED]
 
 
 def test_recent_runs_are_newest_first_and_bounded():
@@ -204,7 +275,12 @@ def test_every_status_the_page_can_show_is_explained():
 
 def test_the_endpoint_is_public_and_counts_every_declared_worker():
     app = Flask(__name__)
-    backend.register(app, db_url="sqlite://", secret_key="test-secret", trusted_hosts=backend.LOCAL_TRUSTED_HOSTS + backend.DEFAULT_TRUSTED_HOSTS)
+    backend.register(
+        app,
+        db_url="sqlite://",
+        secret_key="test-secret",
+        trusted_hosts=backend.LOCAL_TRUSTED_HOSTS + backend.DEFAULT_TRUSTED_HOSTS,
+    )
     app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False)
     with db.session_scope() as session:
         _run(session, "crawler", minutes_ago=5)
@@ -277,11 +353,15 @@ def _guarded_stale_after() -> dict[str, int]:
 
 
 def _guard_default(name: str) -> int:
-    """One of the guard's own default assignments, e.g. STALE_AFTER=300."""
+    """One of the guard's own default assignments, e.g. STALE_AFTER=330."""
     text = (ROOT / "tools" / "job_guard.sh").read_text()
     match = re.search(rf"^{name}=\"?\$?\{{?[A-Z_]*:?-?(\d+)", text, re.MULTILINE)
     assert match, f"{name} default not found in job_guard.sh"
     return int(match.group(1))
+
+
+def test_worker_stale_lock_threshold_matches_the_guard_default():
+    assert workers.GUARD_STALE_AFTER_SECONDS == _guard_default("STALE_AFTER")
 
 
 def test_no_reclaim_threshold_lands_on_the_schedule_it_will_be_measured_against():
@@ -396,7 +476,12 @@ def test_a_name_that_is_not_a_declared_worker_has_no_page():
 
 def test_the_worker_endpoint_answers_by_name_and_404s_for_anything_else():
     app = Flask(__name__)
-    backend.register(app, db_url="sqlite://", secret_key="test-secret", trusted_hosts=backend.LOCAL_TRUSTED_HOSTS + backend.DEFAULT_TRUSTED_HOSTS)
+    backend.register(
+        app,
+        db_url="sqlite://",
+        secret_key="test-secret",
+        trusted_hosts=backend.LOCAL_TRUSTED_HOSTS + backend.DEFAULT_TRUSTED_HOSTS,
+    )
     app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False)
     with db.session_scope() as session:
         _run(session, "crawler", minutes_ago=5, summary={"counts": {"fetched": 3}})

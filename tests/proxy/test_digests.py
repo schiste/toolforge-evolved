@@ -1456,6 +1456,30 @@ def test_digest_audit_alerts_on_failed_meta_publication():
         digest_audit.audit()
 
 
+def test_digest_audit_hands_off_only_safe_problem_counts(monkeypatch, tmp_path, capsys):
+    handoff = tmp_path / "summary.json"
+    monkeypatch.setenv("TOOLHUB_JOB_SUMMARY_FILE", str(handoff))
+    monkeypatch.delenv("LIFTWING_API_URL", raising=False)
+    with db.session_scope() as session:
+        session.add(DigestOperationalState(key=digests.ARCHIVE_STATE_KEY, last_error="private upstream diagnostic"))
+        session.add(
+            DigestEdition(
+                cadence="daily",
+                edition_key="2026-08-12",
+                period_start=datetime(2026, 8, 12),
+                period_end=datetime(2026, 8, 13),
+                status="publication_failed",
+            )
+        )
+    with pytest.raises(digest_audit.DigestAuditError, match="Meta archive refresh failed") as alarm:
+        digest_audit.audit()
+    assert json.loads(handoff.read_text()) == {
+        "healthy": False,
+        "problemCounts": {"archive_refresh_failed": 1, "publication_failed": 1, "editorial_endpoint_missing": 1},
+    }
+    assert "private upstream diagnostic" not in str(alarm.value) + capsys.readouterr().out
+
+
 def test_digest_audit_detects_late_ungenerated_period(monkeypatch):
     monkeypatch.setenv("LIFTWING_MODEL", "llm-qwen36-27b")
     monkeypatch.setenv(
@@ -2593,3 +2617,20 @@ def test_the_digest_alarm_cannot_be_muted_by_the_circuit_breaker():
 
     assert "--no-breaker" in command, "a breaker that trips on the alarm hides what it reports"
     assert "emails: onfailure" in "\n".join(block), "without this the non-zero exit reaches nobody"
+
+
+def test_delivery_honors_opt_out_during_identity_verification(monkeypatch):
+    _edition, subscription_id, delivery_id = _delivery_subscription(monkeypatch)
+
+    class OptOutWiki(FakeWiki):
+        def user_identity_matches(self, *_args):
+            with db.session_scope() as session:
+                session.get(DigestSubscription, subscription_id).active = False
+            return True
+
+    wiki = OptOutWiki()
+    outcome = digest_delivery._deliver_one(delivery_id, wiki, _identity_provider(), {}, datetime(2026, 8, 24, 6, 15))
+    assert outcome == "cancelled"
+    assert not wiki.emails and not wiki.talk
+    with db.session_scope() as session:
+        assert session.get(DigestDelivery, delivery_id).status == "cancelled"

@@ -31,7 +31,7 @@ from http import HTTPStatus
 from typing import Any
 
 import requests
-from sqlalchemy import case, or_, select
+from sqlalchemy import case, func, or_, select
 
 from backend import db, job_runner, outbound, source_hosts
 from backend.models import RepositoryAnalysisState, RepositoryHostMetadata, utcnow
@@ -173,6 +173,7 @@ class Results:
     unsupported: int = 0
     missing: int = 0
     errors: int = 0
+    count_errors: int = 0
     requests: int = 0
     stopped_on_budget: bool = False
     remaining: int | None = None
@@ -188,6 +189,7 @@ class Results:
             "unsupported": self.unsupported,
             "missing": self.missing,
             "errors": self.errors,
+            "countErrors": self.count_errors,
             "requests": self.requests,
             "stoppedOnBudget": self.stopped_on_budget,
             "rateLimitRemaining": self.remaining,
@@ -237,6 +239,24 @@ def _fetch(
     return response
 
 
+def _read_count(lane: Lane, ref: source_hosts.ProjectRef, url: str) -> int | None:
+    """Keep failures of an optional count separate from the project fetch."""
+    try:
+        response = _fetch(lane, url, ref)
+        if response is None:
+            return None
+        if response.status_code == HTTPStatus.OK:
+            return source_hosts.count_from_response(
+                ref, response.headers, source_hosts.decode_payload(ref, response.body)
+            )
+        error = f"HTTP {response.status_code}"
+    except (ValueError, requests.RequestException) as exc:
+        error = type(exc).__name__
+    lane.results.count_errors += 1
+    _remember_error(lane.results, f"{url}: repository count unavailable ({error})")
+    return None
+
+
 def _counts(lane: Lane, ref: source_hosts.ProjectRef) -> tuple[int | None, int | None]:
     """Read the contributor and commit totals, for the hosts that publish them.
 
@@ -245,19 +265,8 @@ def _counts(lane: Lane, ref: source_hosts.ProjectRef) -> tuple[int | None, int |
     this project stores none.
     """
     caps = source_hosts.capabilities(ref)
-    contributors = commits = None
-    if caps.contributor_count:
-        response = _fetch(lane, source_hosts.contributor_count_url(ref), ref)
-        if response is not None and response.status_code == HTTPStatus.OK:
-            contributors = source_hosts.count_from_response(
-                ref, response.headers, source_hosts.decode_payload(ref, response.body)
-            )
-    if caps.commit_count:
-        response = _fetch(lane, source_hosts.commit_count_url(ref), ref)
-        if response is not None and response.status_code == HTTPStatus.OK:
-            commits = source_hosts.count_from_response(
-                ref, response.headers, source_hosts.decode_payload(ref, response.body)
-            )
+    contributors = _read_count(lane, ref, source_hosts.contributor_count_url(ref)) if caps.contributor_count else None
+    commits = _read_count(lane, ref, source_hosts.commit_count_url(ref)) if caps.commit_count else None
     return contributors, commits
 
 
@@ -322,20 +331,20 @@ def candidates(limit: int = DEFAULT_LIMIT) -> list[str]:
     now = utcnow()
     bounded = max(1, int(limit or 1))
     with db.session_scope() as s:
-        # Join on the stored URL so the database can select only the bounded
-        # batch. The previous implementation first materialized every distinct
-        # URL and every matching ORM row, then sorted them in Python; a growing
-        # repository catalog therefore grew this job's peak memory with it.
+        # Use the enrichment table's primary key on ToolsDB so this avoids
+        # comparing each analysis row with every full URL in that table. SQLite
+        # has no built-in SHA-256 function, so local databases use the URL join.
+        if s.get_bind().dialect.name in {"mysql", "mariadb"}:
+            match_repository = RepositoryHostMetadata.url_hash == func.sha2(RepositoryAnalysisState.repository_url, 256)
+        else:
+            match_repository = RepositoryHostMetadata.repository_url == RepositoryAnalysisState.repository_url
         statement = (
             select(
                 RepositoryAnalysisState.repository_url,
                 RepositoryHostMetadata.url_hash,
                 RepositoryHostMetadata.next_attempt_at,
             )
-            .outerjoin(
-                RepositoryHostMetadata,
-                RepositoryHostMetadata.repository_url == RepositoryAnalysisState.repository_url,
-            )
+            .outerjoin(RepositoryHostMetadata, match_repository)
             .where(
                 RepositoryAnalysisState.repository_url != "",
                 or_(
@@ -351,7 +360,9 @@ def candidates(limit: int = DEFAULT_LIMIT) -> list[str]:
             )
             .order_by(
                 case((RepositoryHostMetadata.url_hash.is_(None), 0), else_=1),
-                RepositoryHostMetadata.next_attempt_at.asc().nulls_first(),
+                # MariaDB rejects NULLS FIRST, so sort null deadlines ahead of dates explicitly.
+                RepositoryHostMetadata.next_attempt_at.is_not(None),
+                RepositoryHostMetadata.next_attempt_at,
                 RepositoryAnalysisState.repository_url,
             )
             .limit(bounded)

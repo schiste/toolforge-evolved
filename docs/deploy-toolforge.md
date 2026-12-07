@@ -29,6 +29,19 @@ and refreshes work on every app route.
   [toolsadmin.wikimedia.org](https://toolsadmin.wikimedia.org/), served at
   `https://toolhub-evolved.toolforge.org/`.
 
+## MCP skill delivery
+
+The exact-SHA deploy publishes the reviewed `skills/toolhub-discovery` bundle
+from the release commit before restarting. The checked-in bundle digest must
+match the files returned by `proxy/publish_skill.py --check-only`. When the
+first-party bundle changes, review its new digest and update the
+`skill_digest` in `tools/deploy.sh` in the same commit.
+
+The production smoke check searches the public skill catalog, follows the
+published snapshot URI to the MCP manifest, and compares each file returned
+by `resources/read` with the corresponding release file. A missing catalog
+reference or a digest mismatch fails the release smoke check.
+
 ## First-time deploy
 
 ```sh
@@ -127,23 +140,65 @@ limiter is now active.
 
 The `/mcp` endpoint (POST only) exposes catalog discovery as a stateless HTTP MCP
 server for use in LLM workflows. It requires the same ProxyFix configuration as
-the facets endpoints, but uses its own rate limit of 60 requests per rolling
-minute per client IP (separate from the 120-per-minute facets limit). The four
-existing tools and the additive Skills extension read the synchronized local
-catalog database; serving an MCP request never contacts Toolhub. Browser visitors
-who open `/mcp` with GET receive a JSON 405 response pointing to the public setup
-guide at `/mcp-server`.
+the facets endpoints. Each worker enforces independent per-client-IP rolling caps
+of 10 requests per second, 60 per minute, and 600 per hour, separate from the
+120-per-minute facets limit. Counters are in memory, reset on worker restart, and
+are not shared across workers, so the aggregate allowance can be higher when
+requests are distributed across multiple workers. MCP JSON request bodies are
+limited to 1 MiB. The endpoint accepts browser Origin only from
+`https://toolhub-evolved.toolforge.org`; non-browser clients may omit Origin. The
+four existing tools and the additive Skills extension read the synchronized
+local catalog database; serving an MCP request never contacts Toolhub. Browser
+visitors who open `/mcp` with GET receive a JSON 405 response pointing to the
+public setup guide at `/mcp-server`.
 
-The Skills extension declares `io.modelcontextprotocol/skills` and implements
-`skills/list`, `skills/get`, `resources/list`, and `resources/read`. Skills are
-separate from the existing `tools/list` response and are keyed by their full
-resource URI, so one repository may publish several skills and two repositories
-may publish the same skill name. `skills/list` and `skills/get` return the
-manifest, frontmatter, source/provenance metadata, projects, review state, and
-resource digests without fetching content. `resources/read` is lazy and serves
-only bytes already present in the local resource cache; a manifest without a
-cached body is intentionally reported as unavailable rather than fetched from a
-repository during a web request.
+The Skills extension declares `io.modelcontextprotocol/skills`. Search for
+published skills in Browse Skills, `GET /v1/catalog/artifacts/?artifact_type=skill`,
+or the MCP `search_tools` result. Tool records can also link to a published
+skill. Copy its full resource URI into `skills/get` to read provenance and the
+file manifest, then call `resources/read` separately for each needed file. The
+URI pins the digest, so a repository can publish several skills and multiple
+repositories can use the same name. The provider serves approved bytes from the
+local database, verifies requested file digests, and performs no upstream fetch
+during an MCP request.
+
+### Review and publish a third-party skill
+
+The repository-analysis worker statically screens discovered bundles for
+sensitive-data collection, restricted local-store access, external transfers
+that could expose or extract sensitive data, private-context disclosure, prompt
+injection or attempts to override higher-priority messages, role-like prompt
+markers, concealment, dynamic or remote code execution, active markup, secret
+or repository metadata access, and opaque files or files that cannot be reviewed. Findings include
+the rule and file location. The scanner does not execute skill code. Use the same
+commit and source reported by the worker to review the entire bundle in a local
+clone. Static checks can miss harmful behavior and can flag examples quoted in
+documentation; findings are risk signals, and a clean scan is not a safety
+guarantee. Approval by a named reviewer applies to the exact digest and current
+screening policy. Changed content or a policy upgrade requires a fresh review and
+approval before the bundle can be published or served again.
+
+Screening is bounded to 512 files, 16 MiB total bundle size, and 256 KiB per
+file; at most 24 findings are retained. A bundle that exceeds a scan limit is
+incomplete and cannot be approved or published. The Flask request-body cap for
+MCP JSON-RPC is 1 MiB.
+
+```bash
+python proxy/publish_skill.py --repo-dir "$skill_checkout" --root "$skill_root" \
+  --source "$skill_source" --revision "$skill_revision" --check-only
+```
+
+Use the full commit SHA for `skill_revision` and supply the clone's origin for
+`skill_source`. The command prints the digest, result and any redacted findings.
+With `TOOLHUB_DB_URL` configured for the intended environment, repeat the command
+with `--approve-digest "$skill_digest" --reviewer "$skill_reviewer"` in place
+of `--check-only`. Add `--tool "$tool_name"` once per catalog tool the skill
+should link to. A staged or quarantined update leaves the last approved version
+available. To remove an approved version from discovery and resource reads, use
+`--withdraw-digest "$skill_digest" --reviewer "$skill_reviewer"` with the
+published revision and source. Replaying a deployment cannot revive the
+withdrawn digest. An operator can approve a different bundle after reviewing
+its new digest.
 
 **Testing conformance locally:**
 

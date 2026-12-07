@@ -346,6 +346,7 @@ export function normalizeTool(t) {
 		recordLanguage: t._language || null,
 		catalogMetadata: publicCatalogMetadata(t),
 		skillMetadata: skillMetadata(t),
+		relatedArtifacts: t.related_artifacts,
 		evolvedMetadata: t.evolved && typeof t.evolved === "object" ? t.evolved : null,
 		catalogProjection: t._catalogProjection || null,
 		cachedIconUrl: t._cachedIconUrl || null,

@@ -12,11 +12,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
+from backend import skill_safety
 from backend.skill_catalog import EVOLVED_CATALOG_TYPE, EVOLVED_TOOLINFO_SCHEMA, SKILL_ENTRYPOINT
 
 MAX_PATH_CHARS = 2048
@@ -227,7 +228,7 @@ def _root(path: str) -> str:
     return parent
 
 
-def _resource_paths(root: str, contents: Mapping[str, str], roots: Sequence[str]) -> list[str]:
+def _resource_paths(root: str, contents: Iterable[str], roots: Sequence[str]) -> list[str]:
     prefix = f"{root}/"
     paths = [
         path
@@ -247,23 +248,33 @@ def _resource(path: str, content: str) -> dict[str, Any]:
     }
 
 
-def _artifact(
+def _artifact(  # noqa: PLR0913 - resource inventory is independent of observed files and run provenance
     path: str,
     contents: Mapping[str, str],
     *,
     roots: Sequence[str],
     source: Mapping[str, Any],
     run_id: str,
+    tracked_paths: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     root = _root(path)
     frontmatter = _frontmatter(contents[path])
     artifact_id = f"{source['id']}#{root}"
-    resources = [
-        _resource(resource_path, contents[resource_path]) for resource_path in _resource_paths(root, contents, roots)
-    ]
+    paths = _resource_paths(root, contents, roots)
+    resources = [_resource(resource_path, contents[resource_path]) for resource_path in paths]
     if not resources or not any(resource["path"] == path for resource in resources):
         message = "skill resources do not include the root SKILL.md"
         raise SkillDiscoveryError(message)
+    bundle = {
+        resource_path.removeprefix(f"{root}/"): contents[resource_path].encode("utf-8") for resource_path in paths
+    }
+    safety_review = skill_safety.analyze_bundle(bundle, content_sha256=skill_safety.bundle_digest(bundle))
+    expected = _resource_paths(root, tracked_paths, roots) if tracked_paths is not None else None
+    if expected != paths:
+        if safety_review["status"] == "clear":
+            safety_review["status"] = "incomplete"
+        rule = "inventory_unverified" if expected is None else "unobserved_resources"
+        safety_review["findings"] = [{"rule": rule}, *safety_review["findings"][: skill_safety.MAX_FINDINGS - 1]]
     artifact: dict[str, Any] = {
         "id": artifact_id,
         "tool_type": "skill",
@@ -277,6 +288,7 @@ def _artifact(
         },
         "evolved": {
             "review_status": "pending",
+            "safety_review": safety_review,
             "provenance": {
                 "source_kind": "repository_scan",
                 "run_id": run_id,
@@ -298,6 +310,7 @@ def discover_catalog(  # noqa: PLR0913 - source and run context fields are indep
     commit: str = "",
     ref: str = "",
     base_path: str = "",
+    tracked_paths: Sequence[str] | None = None,
 ) -> DiscoveryResult:
     """Discover all eligible skills in deterministic path order."""
     run_id = _text(run_id)
@@ -317,7 +330,9 @@ def discover_catalog(  # noqa: PLR0913 - source and run context fields are indep
             failures.append(DiscoveryFailure(artifact_id, path, errors[path]))
             continue
         try:
-            artifact = _artifact(path, contents, roots=roots, source=context, run_id=run_id)
+            artifact = _artifact(
+                path, contents, roots=roots, source=context, run_id=run_id, tracked_paths=tracked_paths
+            )
         except SkillDiscoveryError as exc:
             failures.append(DiscoveryFailure(artifact_id, path, str(exc)))
         else:

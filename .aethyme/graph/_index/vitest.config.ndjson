@@ -1,2 +1,3 @@
 {"module":"vitest.config","symbol":"coverageRatchet","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nzbggibxh4nbovrviwcxsaa64u","file":"vitest.config.mjs"}
 {"module":"vitest.config","symbol":"defineConfig","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wxbj6hmn3wrn3wfypy47lynrue","file":"vitest.config.mjs"}
+{"module":"vitest.config","symbol":"fileURLToPath","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7yit4l5kuybhwfzax4ezi6rxje","file":"vitest.config.mjs"}

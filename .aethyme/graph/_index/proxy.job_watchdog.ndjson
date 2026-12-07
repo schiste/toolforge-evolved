@@ -1,6 +1,7 @@
 {"module":"proxy.job_watchdog","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jcsja4xwqgsqydm2pwvevgn4fq","file":"proxy/job_watchdog.py"}
 {"module":"proxy.job_watchdog","symbol":"JOB_NAME","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:uwwojfquixg34bq5neyaovsn6i","file":"proxy/job_watchdog.py"}
 {"module":"proxy.job_watchdog","symbol":"annotations","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wewmkls25jikaxdgirwceejbxy","file":"proxy/job_watchdog.py"}
+{"module":"proxy.job_watchdog","symbol":"bool","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:an4eiobulbraxbb4emb2k6q7zm","file":"proxy/job_watchdog.py"}
 {"module":"proxy.job_watchdog","symbol":"db","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:on53q5ftuqx5gxlc65lltofjve","file":"proxy/job_watchdog.py"}
 {"module":"proxy.job_watchdog","symbol":"job_contract","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7f6h3kfc42hji5fxnbolro3oky","file":"proxy/job_watchdog.py"}
 {"module":"proxy.job_watchdog","symbol":"job_runner","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7y4wpb5ryazhmrvwxezcf6rvja","file":"proxy/job_watchdog.py"}

@@ -185,20 +185,57 @@ def test_catalog_cache_miss_never_contacts_upstream(client):
     assert response.headers["X-Toolhub-Evolved-Upstream"] == "none"
 
 
+def test_legacy_health_serves_liveness_without_the_cache(client, monkeypatch):
+    def fail(_url):
+        raise AssertionError("liveness should not consult the replica")
+
+    monkeypatch.setattr(proxy_app.api_cache, "get", fail)
+    for path in ("/api/health", "/api/health/"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.get_json() == {"ok": True, "status": "alive"}
+
+
+@pytest.mark.parametrize(
+    ("legacy", "local"),
+    [
+        ("/api/", "/v1/catalog/"),
+        ("/api/search/tools/?q=mcp&page_size=1", "/v1/catalog/search/tools/?q=mcp&page_size=1"),
+        (
+            "/api/search/tools/?q=https://example.test/a%23b&format=json",
+            "/v1/catalog/search/tools/?q=https://example.test/a%23b&format=json",
+        ),
+        ("/api/tools/?format=json", "/v1/catalog/search/tools/?format=json"),
+        ("/api/lists/?featured=true", "/v1/catalog/lists/?featured=true"),
+        ("/api/recent/", "/v1/catalog/recent/"),
+    ],
+)
+def test_legacy_catalog_cache_miss_redirects_to_local_reads(client, legacy, local):
+    response = client.get(legacy)
+    assert response.status_code == 307
+    assert response.headers["Location"] == local
+
+
+def test_legacy_schema_redirects_to_the_local_catalog_contract(client):
+    response = client.get("/api/schema/?format=openapi")
+    assert response.status_code == 308
+    assert response.headers["Location"] == "/v1/catalog/schema/"
+
+
 def test_catalog_compatibility_route_serves_expired_local_row(client):
     proxy_app.api_cache.put_success(
-        "https://toolhub.wikimedia.org/api/schema/",
+        "https://toolhub.wikimedia.org/api/crawler/runs/",
         proxy_app.api_cache.CacheableResponse(
             status=200,
             content_type="application/json",
-            body=b'{"openapi":"3.0.0"}',
+            body=b'{"results":[]}',
         ),
         fresh_seconds=-1,
         stale_if_error_seconds=0,
     )
-    response = client.get("/api/schema/")
+    response = client.get("/api/crawler/runs/")
     assert response.status_code == 200
-    assert response.get_json() == {"openapi": "3.0.0"}
+    assert response.get_json() == {"results": []}
     assert response.headers["X-Toolhub-Evolved-Cache"] == "replica"
     assert response.headers["X-Toolhub-Evolved-Upstream"] == "none"
 
@@ -873,7 +910,7 @@ def test_the_spa_shell_is_served_from_its_twin_on_every_entry_point(tmp_path, mo
     monkeypatch.setattr(proxy_app, "_static_root", lambda: root)
 
     with proxy_app.app.test_client() as c:
-        for url in ("/", "/tools/some-tool", "/statistics"):
+        for url in ("/", "/tools/some-tool", "/skills", "/statistics"):
             served = c.get(url, headers={"Accept-Encoding": "gzip"})
             assert served.headers["Content-Encoding"] == "gzip", url
             # One decompress, not two: compress_response() must leave a body
@@ -887,6 +924,17 @@ def test_the_spa_shell_is_served_from_its_twin_on_every_entry_point(tmp_path, mo
         plain = c.get("/", headers={"Accept-Encoding": ""})
         assert "Content-Encoding" not in plain.headers
         assert plain.data == body
+
+
+def test_legacy_skill_links_redirect_to_the_skills_page(client):
+    response = client.get("/search?artifact_type=skill")
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/skills"
+    assert response.headers["Cache-Control"] == "no-store"
+
+    response = client.get("/search/?q=page+%26+revision&artifact_type=skill&page=2&artifact_id=skill%3Apageviews")
+    assert response.headers["Location"] == "/skills?q=page+%26+revision&page=2&artifact_id=skill%3Apageviews"
+    assert client.get("/search?artifact_type=tool&q=page").status_code == 200
 
 
 def test_the_spa_shell_falls_back_when_no_twin_was_built(tmp_path, monkeypatch):

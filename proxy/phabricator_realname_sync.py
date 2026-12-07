@@ -27,6 +27,7 @@ from sqlalchemy import select
 from backend import canonical_tools, db, job_runner, people_index, people_policy
 from backend.models import (
     ApiCacheMeta,
+    PersonIdentifier,
     PhabricatorProfileProjection,
     ToolforgeAccountProjection,
     ToolforgeMembershipProjection,
@@ -344,6 +345,7 @@ def apply_identities() -> dict[str, int]:
         for _account, _username, real_name, _kind in pairs:
             name_counts[_normalized(real_name)] = name_counts.get(_normalized(real_name), 0) + 1
 
+        accepted: dict[int, str] = {}
         for account, username, real_name, kind in pairs:
             person = people_index.person_for_identifier(s, people_index.NS_TOOLFORGE_UID_NUMBER, account.uid_number)
             if person is None:
@@ -364,7 +366,20 @@ def apply_identities() -> dict[str, int]:
                 refused += 1
                 continue
             recorded += 1
-            retired += people_index.retire_phabricator_real_names(s, person, keep=real_name)
+            accepted[person.id] = _normalized(real_name)
+        # Re-evaluate the whole worker-owned projection even when a profile
+        # disappears or a formerly unique name has become ambiguous.
+        checked_at = utcnow()
+        current = select(PersonIdentifier).where(
+            PersonIdentifier.namespace == people_index.NS_PHABRICATOR_REAL_NAME,
+            PersonIdentifier.source == SOURCE,
+            PersonIdentifier.is_current.is_(True),
+        )
+        for identifier in s.scalars(current):
+            if accepted.get(identifier.person_id) != identifier.normalized_value:
+                identifier.is_current = False
+                identifier.retired_at = identifier.updated_at = checked_at
+                retired += 1
     return {"recorded": recorded, "refused": refused, "retired": retired}
 
 

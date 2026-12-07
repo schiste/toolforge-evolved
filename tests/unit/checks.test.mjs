@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "vitest";
 import {
 	scanA11y,
@@ -10,6 +13,23 @@ import {
 	scanTemplates,
 	scanText
 } from "../../tools/checks.mjs";
+
+test("the CLI runs in a checkout whose path contains spaces", () => {
+	const checkout = mkdtempSync(join("tools", "checks path "));
+	try {
+		copyFileSync("tools/checks.mjs", join(checkout, "checks.mjs"));
+		mkdirSync(join(checkout, "public_html"));
+		writeFileSync(join(checkout, "public_html/index.html"), '<a href="/#/search">Search</a>');
+		execFileSync("git", ["init", "--quiet"], { cwd: checkout });
+		execFileSync("git", ["add", "public_html/index.html"], { cwd: checkout });
+
+		const result = spawnSync(process.execPath, ["checks.mjs"], { cwd: checkout, encoding: "utf8" });
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /public_html\/index\.html:1 .*hash-router/);
+	} finally {
+		rmSync(checkout, { recursive: true, force: true });
+	}
+});
 
 test("scanText flags external _blank links without rel=noopener", () => {
 	const bad = `<a href="https://x.test" target="_blank">x</a>`;

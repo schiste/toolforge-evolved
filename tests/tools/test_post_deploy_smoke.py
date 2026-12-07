@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Contract tests for the production post-deploy smoke probe."""
 
+import base64
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -85,5 +87,91 @@ def test_run_fetches_and_validates_every_probe(monkeypatch):
         "write-guard": (401, encoded({"error": "authentication required"})),
     }
     monkeypatch.setattr(smoke, "fetch", lambda probe, _base, _timeout: payloads[probe.name])
+    monkeypatch.setattr(smoke, "verify_published_skill", lambda _base, _timeout: {"name": "mcp-skill-provider"})
 
-    assert [row["name"] for row in smoke.run("https://example.test", 1)] == [probe.name for probe in smoke.PROBES]
+    assert [row["name"] for row in smoke.run("https://example.test", 1)] == [*(probe.name for probe in smoke.PROBES), "mcp-skill-provider"]
+
+
+@pytest.mark.parametrize("tamper", [False, True])
+def test_skill_smoke_discovers_and_reads_the_deployed_bundle(tmp_path, monkeypatch, tamper):
+    monkeypatch.setattr(smoke, "SKILL_ROOT", tmp_path)
+    files = {"SKILL.md": b"# Catalog discovery\n", "references/catalog.md": b"Use site search.\n"}
+    (tmp_path / "references").mkdir()
+    for relative, content in files.items():
+        (tmp_path / relative).write_bytes(content)
+    entries = [
+        {"path": relative, "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+        for relative, data in files.items()
+    ]
+    digest = hashlib.sha256(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    root_uri = f"skill://toolhub-evolved/source/{digest}/{smoke.SKILL_NAME}/"
+    uri = root_uri + "SKILL.md"
+    results = {
+        "server/discover": {
+            "protocolVersion": smoke.MCP_VERSION,
+            "capabilities": {"extensions": {smoke.SKILL_EXTENSION: {}}},
+        },
+        "skills/get": {
+            "resultType": "complete",
+            "ttlMs": 300,
+            "cacheScope": "public",
+            "skill": {
+                "uri": uri,
+                "frontmatter": {"name": smoke.SKILL_NAME},
+                "resources": [
+                    {"uri": root_uri + e["path"], "size": e["size"], "digest": e["digest"]}
+                    for e in entries
+                ],
+            },
+        },
+    }
+    requests = []
+
+    def fetch(probe, _base, _timeout):
+        requests.append(probe.name)
+        if probe.name == "skill catalog":
+            assert probe.path == f"/v1/catalog/artifacts/?artifact_type=skill&q={smoke.SKILL_NAME}"
+            return 200, encoded({
+                "results": [{
+                    "name": smoke.SKILL_NAME,
+                    "evolved": {
+                        "artifact_type": "skill",
+                        "artifact_id": smoke.SKILL_ARTIFACT_ID,
+                        "content_sha256": digest,
+                        "mcp": {"resource_uri": uri},
+                    },
+                }],
+            })
+        body = json.loads(probe.body)
+        assert probe.path == "/mcp"
+        assert probe.headers["Mcp-Method"] == body["method"] == probe.name
+        assert probe.headers["MCP-Protocol-Version"] == smoke.MCP_VERSION
+        assert body["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"] == smoke.MCP_VERSION
+        if probe.name == "resources/read":
+            file_uri = body["params"]["uri"]
+            assert probe.headers["Mcp-Name"] == file_uri
+            relative = file_uri.removeprefix(root_uri)
+            data = files[relative]
+            content = {"uri": file_uri, "text": data.decode()}
+            if relative != "SKILL.md":
+                content = {"uri": file_uri, "blob": base64.b64encode(b"tampered" if tamper else data).decode()}
+            result = {"contents": [content]}
+        else:
+            result = results[probe.name]
+        return 200, encoded({"jsonrpc": "2.0", "id": body["id"], "result": result})
+
+    monkeypatch.setattr(smoke, "fetch", fetch)
+    if tamper:
+        with pytest.raises(ValueError, match="content differs"):
+            smoke.verify_published_skill("https://example.test", 1)
+    else:
+        assert smoke.verify_published_skill("https://example.test", 1) == {
+            "name": "mcp-skill-provider", "status": 200, "uri": uri, "files": 2,
+        }
+    assert requests == ["skill catalog", "server/discover", "skills/get", "resources/read", "resources/read"]
+
+
+def test_skill_smoke_rejects_missing_catalog_reference(monkeypatch):
+    monkeypatch.setattr(smoke, "fetch", lambda *_args: (200, encoded({"results": []})))
+    with pytest.raises(ValueError, match="no published"):
+        smoke.verify_published_skill("https://example.test", 1)

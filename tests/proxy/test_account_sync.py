@@ -227,7 +227,8 @@ def test_projection_refresh_owns_complete_account_generation_outside_deploy():
 
     assert "name: projection-refresh" in jobs
     assert "account_sync.run_complete" in refresh
-    assert "toolforge jobs run --wait 900" in deploy
+    assert "set -- --wait 900 --image python3.13 --filelog" in deploy
+    assert 'if toolforge jobs run "$@"; then' in deploy
     assert 'run_with_tool_env account-sync "$REPO_DIR/proxy/account_sync.py --complete"' not in deploy
     assert "projection-refresh-deploy" in deploy
     assert "webservice python3.13 shell" not in deploy

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -57,6 +58,7 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger(__name__)
 
+# 10: Fill MCP keyword gaps from explicit server titles in the catalog.
 # 9: Verified owner edits are projected as their own source with revision
 # provenance. Existing rows must be rebuilt so the owner overlay reaches reads.
 # 8: The projection now carries the complete public metadata vocabulary needed
@@ -79,7 +81,10 @@ _log = logging.getLogger(__name__)
 # 4: purpose annotations (tasks, audiences) are lifted out of `annotations`.
 # Version 3 was already used for Wikimedia user-script maintainership, so
 # existing version-3 rows must all re-project.
-PROJECTION_VERSION = 9
+PROJECTION_VERSION = 10
+# Version 10 only adds keyword evidence. Existing v9 projections remain usable
+# while the scheduled refresh rebuilds them in bounded batches.
+READABLE_PROJECTION_VERSIONS = frozenset({9, PROJECTION_VERSION})
 # Measured 2026-08-27: this sweep costs 0.046s a tool and was capped at 500,
 # so it finished in 23 seconds of its hour against a catalogue of 53,178. The cap is
 # a safety rail against a runaway loop, not a throughput setting; sized here so
@@ -116,6 +121,8 @@ SOURCE_OWNER_CURATION = "verified_wiki_user_script_owner"
 SOURCE_GADGET = "wiki_gadget_definition"
 SOURCE_INFERENCE = "llm_inference"
 SOURCE_WIKI_TALK = "wiki_talk_page"
+SOURCE_TITLE_KEYWORD = "catalog_title_keyword"
+_MCP_SERVER_TITLE = re.compile(r"\b(?:mcp|model context protocol)[\s-]+server\b", re.IGNORECASE)
 
 # Sources that may only fill a gap. A fill-only source contributes a field
 # when no other source established one, and is otherwise evidence and nothing
@@ -126,7 +133,7 @@ SOURCE_WIKI_TALK = "wiki_talk_page"
 # first writer. Lists are not: they union, so an inferred keyword would land in
 # a list a human curated. Naming the constraint here rather than relying on
 # where the source happens to be appended keeps it true if that order changes.
-FILL_ONLY_SOURCES = frozenset({SOURCE_INFERENCE, SOURCE_WIKI_TALK})
+FILL_ONLY_SOURCES = frozenset({SOURCE_INFERENCE, SOURCE_WIKI_TALK, SOURCE_TITLE_KEYWORD})
 
 # The one exception, and it is deliberately narrow. `keywords` is the field
 # where "somebody already said something" is least likely to mean the list is
@@ -276,6 +283,7 @@ SOURCE_CONFIDENCE = {
     # repository analysis because that reads something the maintainer wrote,
     # and above inference because it guesses at nothing.
     SOURCE_WIKI_TALK: 60,
+    SOURCE_TITLE_KEYWORD: 60,
 }
 
 # Report section -> CatalogFacetValue.field for signals detected in source.
@@ -355,7 +363,11 @@ def _url_validation(value: Any) -> dict[str, Any]:  # noqa: ANN401 - public meta
     text = _clean_text(value)
     if not text:
         return {"valid": True, "state": "empty"}
-    parsed = urlparse(text)
+    try:
+        parsed = urlparse(text)
+        _ = parsed.port  # urllib validates the port when it is accessed.
+    except ValueError:
+        return {"valid": False, "state": "invalid", "reason": "Use an absolute HTTP or HTTPS URL."}
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return {"valid": False, "state": "invalid", "reason": "Use an absolute HTTP or HTTPS URL."}
     if parsed.username or parsed.password:
@@ -576,7 +588,7 @@ def _add_gadget_inference_sources(s: Session, names: list[str], sources: dict[st
         )
 
 
-def _talk_venue(record: dict[str, Any], row_source: str) -> str:
+def _talk_venue(record: dict[str, Any], row_source: str, tool_url: str) -> str:
     """Return where a wiki-hosted tool's problems get reported, or "".
 
     Only the two wiki lanes have one. A Toolhub tool either names its own bug
@@ -591,7 +603,7 @@ def _talk_venue(record: dict[str, Any], row_source: str) -> str:
     it.
     """
     if row_source == SOURCE_WIKI_USERSCRIPT:
-        page = wiki_sources.wiki_source(_clean_text(record.get("url")))
+        page = wiki_sources.wiki_source(tool_url)
         return wiki_sources.talk_url(page.domain, page.title) if page is not None else ""
     if row_source == SOURCE_WIKI_GADGET:
         wikis = _values(record.get("for_wikis"))
@@ -618,6 +630,8 @@ def _derived_wiki_sources(record: dict[str, Any], row_source: str, observed: dat
     """
     derived: list[dict[str, Any]] = []
     tool_url = _clean_text(record.get("url"))
+    if not _url_validation(tool_url)["valid"]:
+        tool_url = ""
     if wikimedia_urls.user_space_javascript_page(tool_url) is not None:
         derived.append(
             {
@@ -630,7 +644,7 @@ def _derived_wiki_sources(record: dict[str, Any], row_source: str, observed: dat
     # Fill-only, so this reaches `bugtracker_url` only where nothing else
     # claimed it: a maintainer who named a tracker keeps it, and `_assemble`
     # orders every asserting source ahead of this one.
-    if venue := _talk_venue(record, row_source):
+    if venue := _talk_venue(record, row_source, tool_url):
         derived.append(
             {"payload": {"bugtracker_url": venue}, "source": SOURCE_WIKI_TALK, "url": venue, "observed": observed}
         )
@@ -686,6 +700,16 @@ def _sources_by_tool(  # noqa: C901 - source joins stay explicit and auditable.
                 {"payload": row.record, "source": source, "url": row.source_url, "observed": row.fetched_at}
             )
             sources[row.tool_name].extend(_derived_wiki_sources(row.record, row.source, row.fetched_at))
+            title = _clean_text(row.record.get("title"))
+            if not _values(row.record.get("keywords")) and _MCP_SERVER_TITLE.search(title):
+                sources[row.tool_name].append(
+                    {
+                        "payload": {"keywords": ["mcp"]},
+                        "source": SOURCE_TITLE_KEYWORD,
+                        "url": row.source_url,
+                        "observed": row.fetched_at,
+                    }
+                )
 
     crawler_rows = s.execute(
         select(ToolinfoSourceItem, ToolinfoSource)
@@ -946,7 +970,7 @@ def _assemble(  # noqa: C901, PLR0912 - precedence and evidence must remain in o
                 continue
             if fill_only and _values(effective.get(field)):
                 existing = _values(effective.get(field))
-                if field != "keywords" or len(existing) >= KEYWORD_FILL_FLOOR:
+                if source != SOURCE_INFERENCE or field != "keywords" or len(existing) >= KEYWORD_FILL_FLOOR:
                     # Somebody already said something here. The value stays in
                     # `evidence` so the tool page can still show what was inferred.
                     continue
@@ -1342,7 +1366,7 @@ def projection_payload(name: str) -> dict[str, Any] | None:
     with db.session_scope() as s:
         row = s.get(CatalogToolProjection, clean)
         asset = s.get(ToolAssetCache, clean)
-    if row is None or row.projection_version != PROJECTION_VERSION:
+    if row is None or row.projection_version not in READABLE_PROJECTION_VERSIONS:
         return None
     return {
         "toolName": row.tool_name,

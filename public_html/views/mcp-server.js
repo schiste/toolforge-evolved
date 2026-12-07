@@ -65,16 +65,24 @@ function toolTable() {
 			[
 				code("search_tools(query, limit=10)"),
 				esc(
-					t("mcpServer.searchTools", "Text search over the latest complete local Toolhub catalog generation.")
+					t(
+						"mcpServer.searchTools",
+						"Any word can match. Use 2-3 distinctive words and review the first page."
+					)
 				)
 			],
 			[
 				code("facet_tools(…)"),
-				esc(t("mcpServer.facetTools", "Tools matching declared metadata or detected source-code evidence."))
+				esc(t("mcpServer.facetTools", "Tools matching catalog metadata or detected source-code evidence."))
 			],
 			[
-				code("list_facet_values(type)"),
-				esc(t("mcpServer.listValues", "Adoption-ranked values for one public facet name."))
+				code("list_facet_values(type, value)"),
+				esc(
+					t(
+						"mcpServer.listValues",
+						"Top values by tool count. Pass an optional value to look up an exact term."
+					)
+				)
 			],
 			[
 				code("get_tool(name)"),
@@ -174,8 +182,11 @@ export function viewMcpServer() {
 			${toolTable()}
 
 			<h2>${t("mcpServer.skillsTitle", "Skills over MCP (experimental)")}</h2>
-			<p>${t("mcpServer.skillsIntro", "When Evolved skill manifests are indexed, the server declares io.modelcontextprotocol/skills. Skills stay separate from tools/list, support multiple skills per repository, and are addressed by full resource URI rather than name alone.")}</p>
+			<p>${t("mcpServer.skillsIntro", "The server declares io.modelcontextprotocol/skills and serves approved Evolved skill snapshots. Skills stay separate from tools/list, support multiple skills per repository, and are addressed by full resource URI rather than name alone.")}</p>
 			${skillTable()}
+			<h3>${t("mcpServer.skillsReviewTitle", "Skill screening and approval")}</h3>
+			<p>${t("mcpServer.skillsSafety", "Third-party skills are screened for sensitive-data collection, restricted local data access, transfers to external services, private-context disclosure, prompt injection and role confusion, concealment, dynamic or remote code execution, active markup, secret or repository metadata access, and opaque files. The scanner is static and does not run skill code; findings can be false positives, and a clean result is not a safety guarantee. A named reviewer must approve the exact content digest under the current policy. Changed content or policy needs a new review. MCP serves only the locally cached approved snapshot and verifies requested files against their published digests.")}</p>
+			<p>${t("mcpServer.skillsReviewLimits", "Screening is bounded to 512 files, 16 MiB total, and 256 KiB per file; at most 24 findings are retained. A bundle that exceeds scan limits is incomplete and cannot be approved or published.")}</p>
 
 			<h2>${t("mcpServer.facets", "Facet names and evidence")}</h2>
 			${facetTable()}
@@ -193,7 +204,8 @@ export function viewMcpServer() {
 			<p>${t("mcpServer.localReplica", "Every catalog call reads the local database. Scheduled jobs synchronize catalog metadata into atomic generations; no page or MCP request contacts Toolhub while it is being served.")}</p>
 			<ul>
 				<li>${t("mcpServer.syncCadence", "Incremental catalog synchronization normally runs every 15 minutes, with periodic integrity reconciliation as a safety net.")}</li>
-				<li>${t("mcpServer.rateLimit", "The endpoint allows 60 requests per rolling minute per client address.")}</li>
+				<li>${t("mcpServer.rateLimit", "Each worker allows 10 requests per rolling second, 60 per rolling minute, and 600 per rolling hour per client address. Counters are in memory, reset on worker restart, and are not shared across workers, so a multi-worker service can allow a higher aggregate rate.")}</li>
+				<li>${t("mcpServer.requestCaps", "MCP JSON request bodies are limited to 1 MiB. Browser requests must use https://toolhub-evolved.toolforge.org as their Origin; programmatic clients can omit Origin.")}</li>
 				<li>${t("mcpServer.privacy", "It performs no writes and creates no account session. Requests are not associated with a Toolhub identity.")}</li>
 			</ul>
 
@@ -201,7 +213,7 @@ export function viewMcpServer() {
 			<ul>
 				<li>${tWithElements("mcpServer.methodError", "$1 means the transport endpoint was opened with GET. Use a compatible MCP client or POST JSON-RPC requests.", { html: code("405 Method Not Allowed") })}</li>
 				<li>${tWithElements("mcpServer.originError", "$1 means a browser origin failed the server's DNS-rebinding protection.", { html: code("403 origin not allowed") })}</li>
-				<li>${tWithElements("mcpServer.rateError", "$1 means the address exceeded the rolling-minute allowance; wait before retrying.", { html: code("429 rate limited, retry later") })}</li>
+				<li>${tWithElements("mcpServer.rateError", "$1 means the client address exceeded a rolling second, minute, or hour budget; slow down and retry later.", { html: code("429 rate limited, retry later") })}</li>
 			</ul>
 			<p>${tWithElements("mcpServer.contribute", "Found missing or misleading catalog data? The $1 explains how official Toolhub and Evolved divide responsibility.", { html: '<a href="/rules-of-engagement">Rules of Engagement</a>' })}</p>
 		</article></div>`

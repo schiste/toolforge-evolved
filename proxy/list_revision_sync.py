@@ -24,9 +24,8 @@ def main() -> int:
     comment upstream sends.  The name is only in the revision diff, one request
     per revision, which is why this runs here rather than while a page renders.
 
-    Work is found by anti-join against what is already stored, so a run costs
-    requests only for revisions that appeared since the last one.  On a quiet
-    day that is zero.
+    New revisions take priority. Transient failures are eligible for another
+    attempt after a cooldown during a revision's first week.
     """
 
     def body() -> None:

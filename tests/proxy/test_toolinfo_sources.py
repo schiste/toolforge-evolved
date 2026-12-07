@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Tests for official Toolhub crawler source indexing."""
 
+import hashlib
 import json
 import sys
 from dataclasses import replace
@@ -199,14 +200,20 @@ def test_guard_and_fetch_helpers(monkeypatch):
     monkeypatch.setattr(toolinfo_sources.requests, "Session", lambda: FakeSession([FakeResp(b"[]")]))
     assert toolinfo_sources.fetch_toolinfo_feed_once("https://public.example/feed.json") == []
     with pytest.raises(ValueError, match="Location"):
-        toolinfo_sources.fetch_toolinfo_feed_once("https://public.example/feed.json", FakeSession([FakeResp(status=302)]))
+        toolinfo_sources.fetch_toolinfo_feed_once(
+            "https://public.example/feed.json",
+            FakeSession([FakeResp(status=302)]),
+        )
     redirect_session = FakeSession(
         [
             FakeResp(status=302, headers={"Location": "/final.json"}),
             FakeResp(b'[{"name":"next","title":"Next","description":"d","url":"https://next.example"}]'),
         ]
     )
-    assert toolinfo_sources.fetch_toolinfo_feed_once("https://public.example/feed.json", redirect_session)[0]["name"] == "next"
+    assert (
+        toolinfo_sources.fetch_toolinfo_feed_once("https://public.example/feed.json", redirect_session)[0]["name"]
+        == "next"
+    )
     assert redirect_session.calls[1][0] == "https://public.example/final.json"
     monkeypatch.setattr(outbound, "WIKIMEDIA_FEED", replace(outbound.WIKIMEDIA_FEED, max_redirects=0))
     with pytest.raises(ValueError, match="too many redirects"):
@@ -227,6 +234,22 @@ def test_item_rows_accepts_valid_object_or_array_and_rejects_invalid():
     ]
     with pytest.raises(TypeError, match="JSON object or array"):
         toolinfo_sources._item_rows("bad")
+
+
+def test_items_content_hash_matches_the_previous_canonical_array_encoding():
+    payloads = [
+        {"name": "first", "title": "Café", "metadata": {"z": 1, "a": [True, None]}},
+        {"name": "second", "url": "https://example.test/"},
+    ]
+    items = [{"payload": payload} for payload in payloads]
+    previous_encoding = json.dumps(
+        payloads,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    assert toolinfo_sources._items_content_hash(items) == hashlib.sha256(previous_encoding).hexdigest()
 
 
 def test_index_official_crawler_sources_stores_valid_invalid_and_error_rows(monkeypatch):
@@ -262,13 +285,14 @@ def test_index_official_crawler_sources_stores_valid_invalid_and_error_rows(monk
         return value
 
     refreshed = []
+    progress = []
     monkeypatch.setattr(toolinfo_sources, "fetch_toolinfo_feed_once", fake_fetch)
     monkeypatch.setattr(
         toolinfo_sources.graph_enrichment,
         "refresh_tool_names",
         lambda names: refreshed.extend(names),
     )
-    summary = toolinfo_sources.index_official_crawler_sources(limit=3)
+    summary = toolinfo_sources.index_official_crawler_sources(limit=3, progress=progress.append)
     assert summary == {
         "registered": 3,
         "skipped": 0,
@@ -284,6 +308,21 @@ def test_index_official_crawler_sources_stores_valid_invalid_and_error_rows(monk
         "sourceMaintainerEvidence": 0,
     }
     assert refreshed == ["valid-tool"]
+    assert [event["phase"] for event in progress] == [
+        "registry-sync",
+        "registered",
+        "fetching",
+        "fetching",
+        "fetching",
+        "fetching",
+        "attestations",
+        "graph-enrichment",
+        "complete",
+    ]
+    feed_progress = [event for event in progress if event["phase"] == "fetching"]
+    assert [event["processed"] for event in feed_progress] == [0, 1, 2, 3]
+    assert feed_progress[-1]["errors"] == 1
+    assert "valid-tool" not in str(progress), "progress logs must not include feed contents or tool names"
 
     with db.session_scope() as s:
         sources = {source.url: source for source in s.query(ToolinfoSource).all()}
@@ -297,6 +336,110 @@ def test_index_official_crawler_sources_stores_valid_invalid_and_error_rows(monk
         assert item.tool_name == "valid-tool"
         assert item.source_url == "https://valid.example/feed.json"
         assert item.payload["description"] == "Valid"
+
+
+def test_index_official_crawler_sources_flushes_reconciliation_in_bounded_batches(monkeypatch):
+    feeds = {
+        "https://first.example/feed.json": [
+            {"name": "first-a", "title": "First A", "description": "d", "url": "https://first.example/a"},
+            {"name": "first-b", "title": "First B", "description": "d", "url": "https://first.example/b"},
+        ],
+        "https://second.example/feed.json": [
+            {"name": "second-a", "title": "Second A", "description": "d", "url": "https://second.example/a"},
+        ],
+    }
+    monkeypatch.setattr(
+        toolinfo_sources,
+        "official_crawler_url_rows",
+        lambda: [{"id": index, "url": url} for index, url in enumerate(feeds, start=1)],
+    )
+    monkeypatch.setattr(toolinfo_sources, "fetch_toolinfo_feed_once", lambda url, _session=None: feeds[url])
+    monkeypatch.setattr(toolinfo_sources, "RECONCILIATION_FLUSH_TOOL_NAMES", 1)
+    attestation_batches = []
+    enrichment_batches = []
+
+    def fake_refresh_source_ids(_session, source_ids, *, affected_tool_names=None):
+        attestation_batches.append((list(source_ids), sorted(affected_tool_names or [])))
+        return {
+            "sources": len(source_ids),
+            "verified": len(source_ids),
+            "resolved": 0,
+            "unresolved": 0,
+            "conflicts": 0,
+            "tools": 0,
+            "authorEvidence": 0,
+            "maintainerEvidence": 0,
+        }
+
+    monkeypatch.setattr(toolinfo_sources.source_attestations, "refresh_source_ids", fake_refresh_source_ids)
+    monkeypatch.setattr(
+        toolinfo_sources.graph_enrichment,
+        "refresh_tool_names",
+        lambda names: enrichment_batches.append(list(names)),
+    )
+
+    summary = toolinfo_sources.index_official_crawler_sources(limit=2)
+
+    assert attestation_batches == [([1], ["first-a", "first-b"]), ([2], ["second-a"])]
+    assert enrichment_batches == [["first-a", "first-b"], ["second-a"]]
+    assert summary["attestedSources"] == 2
+    assert summary["verifiedAuthorBindings"] == 2
+    assert summary["items"] == 3
+
+
+def test_flush_reconciliation_batch_enriches_error_names_without_attesting(monkeypatch):
+    enriched = []
+
+    def unexpected_attestation(*_args, **_kwargs):
+        pytest.fail("a batch with no changed source IDs must skip source attestation")
+
+    monkeypatch.setattr(toolinfo_sources.source_attestations, "refresh_source_ids", unexpected_attestation)
+    monkeypatch.setattr(toolinfo_sources.graph_enrichment, "refresh_tool_names", lambda names: enriched.append(names))
+    batch = toolinfo_sources._PendingReconciliation(
+        source_ids=[],
+        tool_names={"stale-tool"},
+        totals={"sources": 0},
+    )
+
+    toolinfo_sources._flush_reconciliation_batch(batch, lambda _event: None, processed=1, total_sources=1)
+
+    assert enriched == [["stale-tool"]]
+    assert batch.tool_names == set()
+
+
+def test_flush_reconciliation_batch_attests_sources_without_graph_enrichment(monkeypatch):
+    summary = {
+        "sources": 1,
+        "verified": 1,
+        "resolved": 0,
+        "unresolved": 0,
+        "conflicts": 0,
+        "tools": 0,
+        "authorEvidence": 0,
+        "maintainerEvidence": 0,
+    }
+    attested = []
+
+    def fake_refresh_source_ids(_session, source_ids, *, affected_tool_names=None):
+        attested.append((list(source_ids), affected_tool_names))
+        return summary
+
+    def unexpected_enrichment(_names):
+        pytest.fail("a batch with no affected tool names must skip graph enrichment")
+
+    monkeypatch.setattr(toolinfo_sources.source_attestations, "refresh_source_ids", fake_refresh_source_ids)
+    monkeypatch.setattr(toolinfo_sources.graph_enrichment, "refresh_tool_names", unexpected_enrichment)
+    batch = toolinfo_sources._PendingReconciliation(
+        source_ids=[17],
+        tool_names=set(),
+        totals={key: 0 for key in summary},
+    )
+
+    toolinfo_sources._flush_reconciliation_batch(batch, lambda _event: None, processed=1, total_sources=1)
+
+    assert attested == [([17], [])]
+    assert batch.totals == summary
+    assert batch.source_ids == []
 
 
 def test_index_official_crawler_sources_skips_attestation_when_content_is_unchanged(monkeypatch):
@@ -410,10 +553,11 @@ def test_sources_for_tools_prefers_lowest_official_source_id_and_serializes():
 def test_job_main_reports_summary(monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("TOOLHUB_DB_URL", f"sqlite:///{tmp_path}/sources.sqlite3")
     monkeypatch.setenv("TOOLINFO_SOURCE_INDEX_LIMIT", "bad")
-    monkeypatch.setattr(
-        toolinfo_sources_job.toolinfo_sources,
-        "index_official_crawler_sources",
-        lambda limit=150: {
+
+    def fake_index(limit=150, *, progress=None):
+        if progress is not None:
+            progress({"phase": "complete", "fetched": 1})
+        return {
             "registered": limit,
             "skipped": 0,
             "fetched": 1,
@@ -421,10 +565,42 @@ def test_job_main_reports_summary(monkeypatch, capsys, tmp_path):
             "invalid": 0,
             "errors": 0,
             "items": 2,
-        },
-    )
+        }
+
+    monkeypatch.setattr(toolinfo_sources_job.toolinfo_sources, "index_official_crawler_sources", fake_index)
     assert toolinfo_sources_job.main() == 0
-    assert "limit=150 registered=150" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    progress_line = next(line for line in output.splitlines() if line.startswith("toolinfo-sources-progress: "))
+    progress = json.loads(progress_line.removeprefix("toolinfo-sources-progress: "))
+    assert isinstance(progress["peakRssMiB"], int)
+    assert "limit=150 registered=150" in output
     monkeypatch.setenv("TOOLINFO_SOURCE_INDEX_LIMIT", "3")
     assert toolinfo_sources_job.main() == 0
     assert "limit=3 registered=3" in capsys.readouterr().out
+
+
+def test_peak_rss_uses_macos_byte_units(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(toolinfo_sources_job.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        toolinfo_sources_job.resource,
+        "getrusage",
+        lambda _who: SimpleNamespace(ru_maxrss=2 * 1024 * 1024),
+    )
+
+    assert toolinfo_sources_job._peak_rss_mib() == 2
+
+
+def test_source_index_job_has_memory_headroom_and_unbuffered_progress():
+    lines = (ROOT / "jobs.yaml").read_text().splitlines()
+    start = next(index for index, line in enumerate(lines) if line.strip() == "- name: toolinfo-source-index")
+    block = []
+    for line in lines[start:]:
+        if block and line.strip().startswith("- name:"):
+            break
+        block.append(line)
+
+    assert any(line.strip() == "mem: 1Gi" for line in block)
+    command = next(line for line in block if line.strip().startswith("command:"))
+    assert "python -u " in command

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Stateless streamable-HTTP MCP endpoint behavior."""
 
+import base64
 import hashlib
 import json
 from datetime import timedelta
@@ -9,15 +10,20 @@ import pytest
 from flask import Flask
 
 import backend
-from backend import db, security, v1_facets
-from backend.models import CanonicalToolCache, CatalogFacetValue, SourceAnalysisReport, User, utcnow
+from backend import catalog_projection, db, security, skill_catalog, skill_snapshots, v1_facets
+from backend.models import CanonicalToolCache, CatalogFacetValue, CatalogToolProjection, SourceAnalysisReport, User, utcnow
 from backend.sync import REVIEW_APPROVED
 
 
 @pytest.fixture
 def app():
     application = Flask(__name__)
-    backend.register(application, db_url="sqlite://", secret_key="test-secret", trusted_hosts=backend.LOCAL_TRUSTED_HOSTS + backend.DEFAULT_TRUSTED_HOSTS)
+    backend.register(
+        application,
+        db_url="sqlite://",
+        secret_key="test-secret",
+        trusted_hosts=backend.LOCAL_TRUSTED_HOSTS + backend.DEFAULT_TRUSTED_HOSTS,
+    )
     application.config.update(TESTING=True, SESSION_COOKIE_SECURE=False)
     security.clear_rate_limits()
     # The facet-values cache is per-process with a 15-minute TTL; without
@@ -78,94 +84,23 @@ def _seed(s):
 
 
 def _skill_record():
-    """One repository record containing two independently addressable skills."""
-    source = {
-        "id": "github:example/skill-repository",
-        "repository": "https://github.com/example/skill-repository",
-        "ref": "main",
-        "commit": "abc123",
-        "base_path": "skills/",
-    }
-
-    def resource(path, uri, content, mime_type="text/markdown"):
-        body = content.encode("utf-8")
-        return {
-            "path": path,
-            "uri": uri,
-            "mime_type": mime_type,
-            "size": len(body),
-            "sha256": hashlib.sha256(body).hexdigest(),
-            # Inline bytes model the local resource cache. The public manifest
-            # never exposes this field; resources/read serves it lazily.
-            "content": content,
-        }
-
+    """A legacy catalog record that self-declares approval and includes an inline file."""
+    uri = "skill://toolhub-evolved/catalog/lookup/SKILL.md"
     return {
-        "name": "skill-repository",
-        "title": "Repository skills",
-        "source": source,
         "skills": [
             {
+                "id": "catalog#lookup",
                 "tool_type": "skill",
-                "id": "github:example/skill-repository#skills/lookup",
                 "name": "lookup",
-                "description": "Look up Wikimedia project data.",
-                "projects": ["enwiki", "wikidatawiki"],
+                "description": "Pending copy",
                 "skill": {
                     "root": "skills/lookup",
-                    "entrypoint": "SKILL.md",
-                    "frontmatter": {
-                        "name": "lookup",
-                        "description": "Look up Wikimedia project data.",
-                        "projects": ["enwiki", "wikidatawiki"],
-                        "license": "GPL-3.0-or-later",
-                    },
-                    "resources": [
-                        resource(
-                            "skills/lookup/SKILL.md",
-                            "skill://toolhub-evolved/catalog/lookup/SKILL.md",
-                            "# Lookup\n\nUse the catalog.\n",
-                        ),
-                        resource(
-                            "skills/lookup/references/api.md",
-                            "skill://toolhub-evolved/catalog/lookup/references/api.md",
-                            "# API reference\n",
-                        ),
-                    ],
+                    "frontmatter": {"name": "lookup", "description": "Pending copy"},
+                    "resources": [{"path": "skills/lookup/SKILL.md", "uri": uri, "content": "Pending body"}],
                 },
-                "evolved": {
-                    "visibility": "public",
-                    "review_status": "approved",
-                    "mcp": {"resource_uri": "skill://toolhub-evolved/catalog/lookup/SKILL.md"},
-                },
-            },
-            {
-                "tool_type": "skill",
-                "id": "github:example/skill-repository#skills/summarize",
-                "name": "summarize",
-                "description": "Summarize a Wikimedia project report.",
-                "skill": {
-                    "root": "skills/summarize",
-                    "entrypoint": "SKILL.md",
-                    "frontmatter": {
-                        "name": "summarize",
-                        "description": "Summarize a Wikimedia project report.",
-                    },
-                    "resources": [
-                        resource(
-                            "skills/summarize/SKILL.md",
-                            "skill://toolhub-evolved/catalog/summarize/SKILL.md",
-                            "# Summarize\n",
-                        )
-                    ],
-                },
-                "evolved": {
-                    "visibility": "public",
-                    "review_status": "approved",
-                    "mcp": {"resource_uri": "skill://toolhub-evolved/catalog/summarize/SKILL.md"},
-                },
-            },
-        ],
+                "evolved": {"visibility": "public", "review_status": "approved", "mcp": {"resource_uri": uri}},
+            }
+        ]
     }
 
 
@@ -181,6 +116,16 @@ def test_mcp_rate_limiter_trips_and_clears():
 
 
 def _rpc(client, method, params=None, req_id=1, headers=None):
+    if method in {"server/discover", "skills/list", "skills/get"}:
+        params = dict(
+            params or {},
+            _meta={
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientInfo": {"name": "tester", "version": "1"},
+                "io.modelcontextprotocol/clientCapabilities": {},
+            },
+        )
+        headers = {"MCP-Protocol-Version": "2026-07-28", "Mcp-Method": method, **(headers or {})}
     body = {"jsonrpc": "2.0", "method": method, "id": req_id}
     if params is not None:
         body["params"] = params
@@ -288,9 +233,7 @@ def test_tools_list_marks_every_catalog_tool_read_only_and_idempotent(client):
 def test_skill_capabilities_are_additive(client):
     initialized = _rpc(client, "initialize", {"protocolVersion": "2025-06-18"}).get_json()["result"]
     assert initialized["capabilities"]["resources"] == {"subscribe": False, "listChanged": False}
-    assert initialized["capabilities"]["extensions"]["io.modelcontextprotocol/skills"] == {
-        "directoryRead": False
-    }
+    assert initialized["capabilities"]["extensions"]["io.modelcontextprotocol/skills"] == {"directoryRead": False}
     discovered = _rpc(client, "server/discover").get_json()["result"]
     assert discovered["capabilities"]["resources"] == {"subscribe": False, "listChanged": False}
     assert "io.modelcontextprotocol/skills" in discovered["capabilities"]["extensions"]
@@ -303,192 +246,161 @@ def test_skill_capabilities_are_additive(client):
     ]
 
 
-def test_skills_list_keeps_multiple_skills_from_one_repository(client):
-    with db.session_scope() as s:
-        s.add(
+def _bundle(name, ref, files=None):
+    body = f"---\nname: {name}\ndescription: Check catalog records\nmetadata:\n  tag: wikis\n---\nSee references/api.md.\n".encode()
+    return skill_snapshots.build_bundle(
+        "https://git.example/source/" + name,
+        "skills/" + name,
+        ref,
+        {"SKILL.md": body, "references/api.md": b"Read this.\r\n", **(files or {})},
+    )
+
+
+def test_approved_only_paginated_skill_and_exact_reads(client):
+    with db.session_scope() as session:
+        session.add(
             CanonicalToolCache(
-                tool_name="skill-repository",
-                record=_skill_record(),
-                expires_at=utcnow() + timedelta(hours=1),
-                stale_until=utcnow() + timedelta(hours=2),
+                tool_name="pending-inline", record=_skill_record(), expires_at=utcnow(), stale_until=utcnow()
             )
         )
-
-    result = _rpc(client, "skills/list").get_json()["result"]
-    assert result["resultType"] == "complete"
-    assert [skill["frontmatter"]["name"] for skill in result["skills"]] == ["lookup", "summarize"]
-    lookup = result["skills"][0]
-    assert lookup["uri"] == "skill://toolhub-evolved/catalog/lookup/SKILL.md"
-    assert [resource["uri"] for resource in lookup["resources"]] == [
-        "skill://toolhub-evolved/catalog/lookup/SKILL.md",
-        "skill://toolhub-evolved/catalog/lookup/references/api.md",
-    ]
-    assert lookup["resources"][0]["size"] == len("# Lookup\n\nUse the catalog.\n".encode("utf-8"))
-    assert "content" not in lookup["resources"][0]
-    assert lookup["frontmatter"]["projects"] == ["enwiki", "wikidatawiki"]
-    assert lookup["_meta"]["io.modelcontextprotocol/skills/evolved"]["review_status"] == "approved"
-    assert lookup["_meta"]["io.modelcontextprotocol/skills/source"]["commit"] == "abc123"
-    assert lookup["_meta"]["io.modelcontextprotocol/skills/catalog"]["projects"] == ["enwiki", "wikidatawiki"]
-
-
-def test_evolved_catalog_artifacts_and_skill_pagination_are_supported(client):
-    record = _skill_record()
-    evolved_catalog = {
-        "_schema": "/toolinfo/evolved/1.0.0",
-        "type": "evolved-catalog",
-        "source": record["source"],
-        "artifacts": record["skills"],
-    }
-    with db.session_scope() as s:
-        s.add(
-            CanonicalToolCache(
-                tool_name="evolved-skill-catalog",
-                record=evolved_catalog,
-                expires_at=utcnow() + timedelta(hours=1),
-                stale_until=utcnow() + timedelta(hours=2),
+        for name in ("lookup", "summarize"):
+            bundle = _bundle(name, "f" * 40, {"assets/sample.gif": b"GIF89a\xff;"})
+            skill_snapshots.store(
+                session, bundle, approve_digest=bundle.snapshot.digest, reviewer="curator", tools=["tool"]
             )
-        )
-
+    # Existing metadata consumers retain their catalogue view. Public MCP delivery is stricter.
+    assert [entry.uri for entry in skill_catalog.all_entries()] == ["skill://toolhub-evolved/catalog/lookup/SKILL.md"]
     first = _rpc(client, "skills/list", {"limit": 1}).get_json()["result"]
-    assert [skill["frontmatter"]["name"] for skill in first["skills"]] == ["lookup"]
-    assert first["nextCursor"] == "1"
-    assert first["skills"][0]["_meta"]["io.modelcontextprotocol/skills/artifactId"].endswith("#skills/lookup")
-    second = _rpc(client, "skills/list", {"cursor": first["nextCursor"], "limit": 1}).get_json()["result"]
-    assert [skill["frontmatter"]["name"] for skill in second["skills"]] == ["summarize"]
+    second = _rpc(client, "skills/list", {"limit": 1, "cursor": first["nextCursor"]}).get_json()["result"]
+    assert {page["skills"][0]["frontmatter"]["name"] for page in [first, second]} == {"lookup", "summarize"}
     assert "nextCursor" not in second
+    skill = second["skills"][0]
+    direct = _rpc(client, "skills/get", {"uri": skill["uri"]}).get_json()["result"]
+    assert direct["skill"] == skill and direct["ttlMs"] > 0 and direct["cacheScope"] == "public"
+    assert skill["_meta"][skill_snapshots.NAMESPACE + "revision"] == "f" * 40
+    files = _rpc(client, "resources/list").get_json()["result"]["resources"]
+    assert len(files) == 6 and {x["name"] for x in files if x["uri"].endswith("/SKILL.md")} == {"lookup", "summarize"}
+    for resource in skill["resources"]:
+        content = _rpc(client, "resources/read", {"uri": resource["uri"]}).get_json()["result"]["contents"][0]
+        body = content["text"].encode() if "text" in content else base64.b64decode(content["blob"], validate=True)
+        assert content["uri"] == resource["uri"]
+        if resource["uri"].endswith(".md"):
+            assert content["mimeType"] == "text/markdown" and "text" in content
+        assert resource["size"] == len(body)
+        assert resource["digest"] == "sha256:" + hashlib.sha256(body).hexdigest()
+    inline_uri = "skill://toolhub-evolved/catalog/lookup/SKILL.md"
+    # This test deliberately sends more than the MCP burst budget while checking
+    # parameter validation; keep the assertions below out of the 429 path.
+    security.clear_rate_limits()
+    for method in ["skills/get", "resources/read"]:
+        for params in [{"uri": inline_uri}, {}, {"uri": "invalid"}]:
+            assert _rpc(client, method, params).get_json()["error"]["code"] == -32602
 
 
-def test_skill_uri_generation_preserves_repository_path_and_object_shape(client):
-    skill = _skill_record()["skills"][0]
-    for resource in skill["skill"]["resources"]:
-        resource.pop("uri")
-    skill["evolved"]["mcp"].pop("resource_uri")
-    record = {
-        "name": "object-shaped-skill-repository",
-        "source": {
-            "id": "github:example/object-shaped-skill-repository",
-            "repository": "https://github.com/example/object-shaped-skill-repository",
-        },
-        # Accept the single-skill spelling as well as the multi-skill array.
-        "skills": skill,
+def test_skill_list_cursor_and_integrity(client):
+    for cursor in ["not-a-number", "-1", str(2**64)]:
+        assert _rpc(client, "skills/list", {"cursor": cursor}).get_json()["error"]["code"] == -32602
+    assert _rpc(client, "skills/list", {"limit": "bad"}).get_json()["result"]["skills"] == []
+    bundle = _bundle("lookup", "d" * 40)
+    with db.session_scope() as session:
+        skill_snapshots.store(session, bundle, approve_digest=bundle.snapshot.digest, reviewer="curator", tools=[])
+        uri = bundle.snapshot.uri
+    with db.session_scope() as session:
+        resource = skill_snapshots.read_file(session, uri)
+        resource.body = bytes(len(resource.body))
+    assert _rpc(client, "resources/read", {"uri": uri}).get_json()["error"]["code"] == -32603
+
+
+def test_modern_validation_and_legacy_resources(client):
+    modern = "2026-07-28"
+    meta = {
+        "io.modelcontextprotocol/protocolVersion": modern,
+        "io.modelcontextprotocol/clientInfo": {"name": "tester", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {},
     }
-    with db.session_scope() as s:
-        s.add(
-            CanonicalToolCache(
-                tool_name="object-shaped-skill-repository",
-                record=record,
-                expires_at=utcnow() + timedelta(hours=1),
-                stale_until=utcnow() + timedelta(hours=2),
-            )
+
+    def send(method, params, headers):
+        return client.post(
+            "/mcp", json={"id": 1, "jsonrpc": "2.0", "method": method, "params": params}, headers=headers
         )
 
-    result = _rpc(client, "skills/list").get_json()["result"]
-    assert [entry["frontmatter"]["name"] for entry in result["skills"]] == ["lookup"]
-    uri = result["skills"][0]["uri"]
-    assert uri == "skill://toolhub-evolved/catalog/github/example/object-shaped-skill-repository/skills/lookup/SKILL.md"
-    assert result["skills"][0]["resources"][0]["uri"] == uri
-
-
-def test_skills_get_and_resources_read_are_lazy(client):
-    with db.session_scope() as s:
-        s.add(
-            CanonicalToolCache(
-                tool_name="skill-repository",
-                record=_skill_record(),
-                expires_at=utcnow() + timedelta(hours=1),
-                stale_until=utcnow() + timedelta(hours=2),
-            )
-        )
-
-    uri = "skill://toolhub-evolved/catalog/lookup/SKILL.md"
-    skill = _rpc(client, "skills/get", {"uri": uri}).get_json()["result"]["skill"]
-    assert skill["uri"] == uri
-    assert skill["frontmatter"]["name"] == "lookup"
-    assert skill["resources"][0]["digest"].startswith("sha256:")
-
-    listed = _rpc(client, "resources/list").get_json()["result"]["resources"]
-    assert [resource["uri"] for resource in listed] == [
-        "skill://toolhub-evolved/catalog/lookup/SKILL.md",
-        "skill://toolhub-evolved/catalog/lookup/references/api.md",
-        "skill://toolhub-evolved/catalog/summarize/SKILL.md",
-    ]
-    read = _rpc(client, "resources/read", {"uri": uri}).get_json()["result"]
-    assert read["contents"] == [
-        {"uri": uri, "mimeType": "text/markdown", "text": "# Lookup\n\nUse the catalog.\n"}
-    ]
-
-    assert _rpc(client, "skills/get", {"uri": "skill://toolhub-evolved/catalog/missing/SKILL.md"}).get_json()[
-        "error"
-    ]["code"] == -32602
-    assert _rpc(client, "resources/read", {"uri": "skill://toolhub-evolved/catalog/missing.txt"}).get_json()[
-        "error"
-    ]["code"] == -32602
-
-
-def test_skill_pagination_parameter_edges_and_binary_resource(client, monkeypatch):
-    assert _rpc(client, "skills/list", {"cursor": "not-a-number"}).get_json()["error"]["code"] == -32602
-    assert _rpc(client, "skills/list", {"cursor": -1}).get_json()["error"]["code"] == -32602
-    assert _rpc(client, "skills/list", {"limit": "not-a-number"}).status_code == 200
-    assert _rpc(client, "skills/get", {"uri": ""}).get_json()["error"]["code"] == -32602
-    assert _rpc(client, "resources/read", {"uri": ""}).get_json()["error"]["code"] == -32602
-
-    from backend import mcp_server
-
-    uri = "skill://toolhub-evolved/catalog/binary/references/icon.bin"
-    resource = mcp_server.skill_catalog.SkillResource(
-        uri,
-        "icon.bin",
-        "application/octet-stream",
-        2,
-        "sha256:" + "a" * 64,
-        b"\xff\x00",
+    headers = {"Mcp-Method": "server/discover", "MCP-Protocol-Version": modern}
+    assert send("server/discover", {"_meta": meta}, headers).status_code == 200
+    assert send("server/discover", {"_meta": meta}, {}).get_json()["error"]["code"] == -32020
+    assert send("server/discover", {"_meta": []}, {"Mcp-Method": "server/discover"}).status_code == 400
+    assert (
+        send("server/discover", {"_meta": {"io.modelcontextprotocol/protocolVersion": modern}}, headers).status_code
+        == 400
     )
-    entry = mcp_server.skill_catalog.SkillEntry(uri, {}, (resource,), "", {}, {}, {})
-    monkeypatch.setattr(
-        mcp_server.skill_catalog,
-        "find_resource",
-        lambda candidate: (entry, resource) if candidate == uri else None,
-    )
+    assert send("resources/list", {}, {"MCP-Protocol-Version": "2025-11-25"}).status_code == 200
+    assert send("no/method", {"_meta": meta}, {**headers, "Mcp-Method": "no/method"}).status_code == 404
+    headers["Mcp-Method"] = "resources/read"
+    for value in [None, "different", "=?base64?%%%%?="]:
+        named = {**headers, "Mcp-Name": value} if value is not None else headers
+        assert send("resources/read", {"_meta": meta, "uri": "value"}, named).get_json()["error"]["code"] == -32020
+    reply = send("resources/read", {"_meta": meta, "uri": "é"}, {**headers, "Mcp-Name": "=?base64?w6k=?="})
+    assert reply.get_json()["error"]["code"] == -32602
 
-    result = _rpc(client, "resources/read", {"uri": uri}).get_json()["result"]
-    assert result["contents"] == [{"uri": uri, "mimeType": "application/octet-stream", "blob": "/wA="}]
+
+def test_mcp_search_guidance_is_in_the_first_200_characters(client):
+    tools = _rpc(client, "tools/list").get_json()["result"]["tools"]
+    search = next(tool for tool in tools if tool["name"] == "search_tools")
+    guidance = search["description"][:200]
+    assert "Any word can match" in guidance
+    assert "matching every word rank first" in guidance
+    assert "Title matches outrank" in guidance
+    assert "2-3 distinctive words" in guidance
+    assert "judge the first page" in guidance
+    assert "Quotation marks still use word matching" in search["inputSchema"]["properties"]["query"]["description"]
 
 
-def test_manifest_without_cached_body_stays_discoverable_but_not_readable(client):
-    record = _skill_record()
-    for skill in record["skills"]:
-        for resource in skill["skill"]["resources"]:
-            resource.pop("content")
+def test_mcp_keyword_projection_fills_gaps_and_exposes_a_rare_exact_value(client):
+    examples = [
+        ("toolforge-mcp", "Wikimedia MCP Server", []),
+        ("toolforge-wikivoyage-mcp", "An mcp server for Wikivoyage", []),
+        ("existing-keywords", "Another MCP server", ["existing"]),
+        ("mcp-client", "MCP client", []),
+    ]
     with db.session_scope() as s:
-        s.add(
-            CanonicalToolCache(
-                tool_name="metadata-only-skill-repository",
-                record=record,
-                expires_at=utcnow() + timedelta(hours=1),
-                stale_until=utcnow() + timedelta(hours=2),
+        for name, title, keywords in examples:
+            s.add(
+                CanonicalToolCache(
+                    tool_name=name,
+                    record={"name": name, "title": title, "keywords": keywords},
+                    expires_at=utcnow() + timedelta(hours=1),
+                    stale_until=utcnow() + timedelta(hours=2),
+                )
             )
-        )
-    uri = "skill://toolhub-evolved/catalog/lookup/SKILL.md"
-    assert _rpc(client, "skills/get", {"uri": uri}).get_json()["result"]["skill"]["frontmatter"]["name"] == "lookup"
-    error = _rpc(client, "resources/read", {"uri": uri}).get_json()["error"]
-    assert error["code"] == -32602
-    assert "not available" in error["message"]
+        # Fill the default page with common values so a caller must use an exact lookup.
+        for i in range(100):
+            for name, _, _ in examples:
+                _facet(s, f"unrelated-{name}", "keywords", f"common-{i:03d}", f"Common {i}", 10000)
+    names = [name for name, _, _ in examples]
+    assert catalog_projection.refresh_tool_names(names)["errors"] == 0
 
+    result = _call_tool(client, "facet_tools", {"keyword": ["MCP"]})["result"]["structuredContent"]
+    assert result["total"] == 2
+    assert {tool["name"] for tool in result["tools"]} == {"toolforge-mcp", "toolforge-wikivoyage-mcp"}
+    for tool in result["tools"]:
+        assert tool["keywords"] == []  # canonical record stays untouched
+        assert tool["matched"][0]["value"] == "mcp"
+        projection = catalog_projection.projection_payload(tool["name"])
+        assert projection["provenance"]["keywords"][0]["source"] == catalog_projection.SOURCE_TITLE_KEYWORD
 
-def test_malformed_skill_manifest_is_not_served(client):
-    record = _skill_record()
-    record["skills"][0]["skill"]["resources"][0]["sha256"] = "0" * 64
+    default = _call_tool(client, "list_facet_values", {"type": "keyword"})["result"]["structuredContent"]
+    assert all(row["value"] != "mcp" for row in default["values"])
+    exact = _call_tool(client, "list_facet_values", {"type": "keyword", "value": " MCP "})["result"]["structuredContent"]
+    assert exact["values"] == [{"value": "mcp", "toolCount": 2}]
+    assert exact["totalValues"] == 1
+    absent = _call_tool(client, "list_facet_values", {"type": "keyword", "value": "missing"})["result"]["structuredContent"]
+    assert absent["values"] == []
+    assert absent["totalValues"] == 0
+
     with db.session_scope() as s:
-        s.add(
-            CanonicalToolCache(
-                tool_name="invalid-skill-repository",
-                record=record,
-                expires_at=utcnow() + timedelta(hours=1),
-                stale_until=utcnow() + timedelta(hours=2),
-            )
-        )
-    result = _rpc(client, "skills/list").get_json()["result"]
-    assert [skill["frontmatter"]["name"] for skill in result["skills"]] == ["summarize"]
+        s.get(CatalogToolProjection, "existing-keywords").projection_version = 9
+    previous = catalog_projection.projection_payload("existing-keywords")
+    assert previous["record"]["keywords"] == ["existing"]
+    assert previous["projectionVersion"] == 9
 
 
 def test_search_tools_call(client):
@@ -568,9 +480,7 @@ def test_mcp_facet_names_preserve_technology_compatibility(client):
     with db.session_scope() as s:
         _seed(s)
 
-    legacy = json.loads(
-        _call_tool(client, "facet_tools", {"technology": ["python"]})["result"]["content"][0]["text"]
-    )
+    legacy = json.loads(_call_tool(client, "facet_tools", {"technology": ["python"]})["result"]["content"][0]["text"])
     canonical = json.loads(
         _call_tool(client, "facet_tools", {"detected_technology": ["python"]})["result"]["content"][0]["text"]
     )
@@ -581,9 +491,7 @@ def test_mcp_facet_names_preserve_technology_compatibility(client):
     assert canonical["tools"][0]["matched"][0]["facet"] == "detected_technology"
     assert declared["tools"][0]["matched"][0]["facet"] == "declared_technology"
 
-    listed = json.loads(
-        _call_tool(client, "list_facet_values", {"type": "api"})["result"]["content"][0]["text"]
-    )
+    listed = json.loads(_call_tool(client, "list_facet_values", {"type": "api"})["result"]["content"][0]["text"])
     assert listed["type"] == "api"
 
 
@@ -644,6 +552,14 @@ def test_tool_argument_edge_cases_error_or_fall_back(client):
     assert blank_query["isError"] is True
     blank_name = _call_tool(client, "get_tool", {"name": "   "})["result"]
     assert blank_name["isError"] is True
+
+
+@pytest.mark.parametrize("value", [None, "   "])
+def test_exact_facet_lookup_rejects_invalid_values(client, value):
+    result = _call_tool(client, "list_facet_values", {"type": "keyword", "value": value})["result"]
+
+    assert result["isError"] is True
+    assert "value must be a non-empty string" in result["content"][0]["text"]
 
 
 def test_facet_tools_unknown_value_matches_nothing(client):

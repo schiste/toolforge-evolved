@@ -7,6 +7,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 GUARD = ROOT / "tools" / "job_guard.sh"
 
@@ -228,13 +230,16 @@ def test_a_terminated_run_hands_its_lock_back_instead_of_orphaning_it(tmp_path):
     every tick skips with a zero exit, so nothing is mailed and nothing runs.
     """
     lock = tmp_path / "guard" / ".example.lock"
-    guard = _running_guard(tmp_path, "sh", "-c", "sleep 30")
-    assert _eventually(lock.exists), "the guard never took its lock"
+    run_file = tmp_path / "guard" / ".example.run"
+    guard = _running_guard(tmp_path, "sleep", "30")
+    assert _eventually(lambda: lock.exists() and run_file.exists()), "the guard never published its active run"
+    assert run_file.read_text().strip().isdigit()
 
     guard.send_signal(signal.SIGTERM)
     guard.wait(timeout=10)
 
     assert not lock.exists()
+    assert not run_file.exists()
     assert guard.returncode == 128 + signal.SIGTERM
 
 
@@ -242,8 +247,13 @@ def test_a_terminated_run_stops_its_child_before_releasing_the_lock(tmp_path):
     """Order matters: a released lock lets the next tick in immediately."""
     lock = tmp_path / "guard" / ".example.lock"
     marker = tmp_path / "child"
-    child = f'trap "echo stopped >> {marker}; exit 0" TERM; echo started >> {marker}; sleep 30 & wait'
-    guard = _running_guard(tmp_path, "sh", "-c", child)
+    child = """
+        sleep 30 & timer=$!
+        trap 'kill "$timer"; wait "$timer" 2>/dev/null; echo stopped >> "$1"; exit 0' TERM
+        echo started >> "$1"
+        wait "$timer"
+    """
+    guard = _running_guard(tmp_path, "sh", "-c", child, "sh", str(marker))
     assert _eventually(lambda: marker.exists() and lock.exists()), "the child never started under the lock"
 
     guard.send_signal(signal.SIGTERM)
@@ -255,7 +265,7 @@ def test_a_terminated_run_stops_its_child_before_releasing_the_lock(tmp_path):
 def test_a_terminated_run_does_not_count_against_the_failure_breaker(tmp_path):
     """Being stopped is not the job failing, and three of them must not disable it."""
     lock = tmp_path / "guard" / ".example.lock"
-    guard = _running_guard(tmp_path, "sh", "-c", "sleep 30")
+    guard = _running_guard(tmp_path, "sleep", "30")
     assert _eventually(lock.exists), "the guard never took its lock"
 
     guard.send_signal(signal.SIGTERM)
@@ -306,6 +316,7 @@ def test_guard_gives_the_child_somewhere_to_leave_its_summary(tmp_path):
 
     assert result.returncode == 0
     assert seen.read_text().endswith("/example.summary.json")
+    assert not (tmp_path / "guard" / ".example.run").exists()
 
 
 def test_guard_clears_a_previous_summary_before_running_the_child(tmp_path):
@@ -383,6 +394,29 @@ def _guard_env(state_dir: Path, heartbeat: str = "1") -> dict[str, str]:
         "TOOLHUB_JOB_GUARD_HEARTBEAT_SECONDS": heartbeat,
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
     }
+
+
+def test_guard_reaps_the_heartbeat_timer(tmp_path):
+    pid_file = tmp_path / "timer.pid"
+    timer = tmp_path / "sleep"
+    timer.write_text('#!/bin/sh\necho "$$" > "$GUARD_TIMER_PID_FILE"\nexec /bin/sleep "$@"\n')
+    timer.chmod(0o755)
+    env = _guard_env(tmp_path, heartbeat="30")
+    env.update(PATH=f"{tmp_path}{os.pathsep}{env['PATH']}", GUARD_TIMER_PID_FILE=str(pid_file))
+    subprocess.run(
+        [
+            "sh", str(GUARD), "--job-name", "example", "--", "sh", "-c",
+            'while [ ! -s "$GUARD_TIMER_PID_FILE" ]; do /bin/sleep 0.02; done',
+        ],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=10, check=True,
+    )
+    pid = int(pid_file.read_text())
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return
+    os.kill(pid, signal.SIGTERM)
+    pytest.fail("heartbeat timer was still running after the guard exited")
 
 
 def test_a_running_job_keeps_its_own_lock_fresh(tmp_path):

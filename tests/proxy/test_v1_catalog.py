@@ -12,13 +12,14 @@ from pathlib import Path
 
 import pytest
 from flask import Flask
+from sqlalchemy import update
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
 
 import backend  # noqa: E402
 import cache_prewarm  # noqa: E402
-from backend import authz, catalog_projection, catalog_read, db, security, sync, tool_assets  # noqa: E402
+from backend import authz, catalog_projection, catalog_read, db, security, skill_snapshots, sync, tool_assets  # noqa: E402
 from backend.models import CanonicalToolCache, CatalogCuration, CatalogFacetValue, User, utcnow  # noqa: E402
 
 
@@ -534,21 +535,213 @@ def test_catalog_named_resources_are_local_and_report_missing_rows(client, monke
     assert missing.status_code == 404
 
 
+def test_catalog_schema_and_index_only_advertise_local_public_reads(client, monkeypatch):
+    def fail(_url):
+        raise AssertionError("the Evolved contract must not read upstream cache entries")
+
+    monkeypatch.setattr(catalog_read, "cached_payload", fail)
+    response = client.get("/v1/catalog/schema/?format=openapi")
+    assert response.status_code == 200
+    schema = response.get_json()
+    assert schema["openapi"] == "3.0.3"
+    assert schema["servers"] == [{"url": "/"}]
+    assert "/v1/catalog/search/tools/" in schema["paths"]
+    assert "/v1/catalog/tools/{name}/" in schema["paths"]
+    assert "/v1/catalog/artifacts/" in schema["paths"]
+    assert "/v1/catalog/artifacts/{artifact_id}/" in schema["paths"]
+    assert all(path.startswith("/v1/catalog/") for path in schema["paths"])
+    assert all(set(operations) == {"get"} for operations in schema["paths"].values())
+
+    index = client.get("/v1/catalog/").get_json()
+    assert set(index) == {path for path in schema["paths"] if "{" not in path}
+    for path in index:
+        assert client.get(path).status_code == 200, path
+
+
+def approved_skill(name, *, tool_names=()):
+    uri = f"skill://toolhub-evolved/catalog/example/{name}/SKILL.md"
+    return {
+        "name": name,
+        "description": f"Read the catalog with {name}",
+        "tool_names": list(tool_names),
+        "evolved": {
+            "artifact_type": "skill",
+            "artifact_id": f"skill:example/{name}",
+            "source": {"id": "Example/Skills", "repository": "https://example.test/skills"},
+            "revision": "a" * 40,
+            "content_sha256": "b" * 64,
+            "visibility": "public",
+            "review_status": "approved",
+            "analysis": {},
+            "skill": {
+                "root": f"skills/{name}",
+                "entrypoint": "SKILL.md",
+                "frontmatter": {"license": "MIT", "compatibility": "Read-only", "metadata": {"topic": "Wikis"}},
+                "resources": [{"uri": uri, "size": 123, "digest": "sha256:" + "c" * 64}],
+            },
+            "mcp": {"resource_uri": uri, "ready": True},
+        },
+    }
+
+
+@pytest.fixture
+def public_skill_snapshots(monkeypatch):
+    artifacts = [approved_skill("unlinked"), approved_skill("lookup", tool_names=["alpha", "elsewhere"])]
+
+    def public_artifacts(_session, *, tool_names=None):
+        if tool_names is None:
+            return artifacts[:]
+        return [artifact for artifact in artifacts if set(tool_names).intersection(artifact["tool_names"])]
+
+    monkeypatch.setattr(skill_snapshots, "public_artifacts", public_artifacts)
+    return artifacts
+
+
+def test_catalog_artifact_search_filters_and_paginates_approved_snapshots(client, public_skill_snapshots):
+    unlinked, lookup = public_skill_snapshots
+    path = "/v1/catalog/artifacts/"
+    response = client.get(path, query_string={"q": "catalog WIKIS", "artifact_type": "", "page_size": 1})
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    first = response.get_json()
+    assert first["count"] == 2
+    assert first["results"] == [lookup]
+    assert first["previous"] is None
+    second = client.get(first["next"]).get_json()
+    assert second["count"] == 2
+    assert second["results"] == [unlinked]
+    assert second["next"] is None
+    assert client.get(second["previous"]).get_json() == first
+
+    assert client.get(path, query_string={"q": "catalog lookup", "artifact_type": "skill"}).get_json()["results"] == [lookup]
+    assert client.get(
+        path, query_string={"tool": "alpha", "artifact_type": " SKILL ", "source": "EXAMPLE/SKILLS", "license": "mit", "compatibility": "read-only"}
+    ).get_json()["results"] == [lookup]
+    assert client.get(path, query_string={"artifact_type": "mcp_server"}).get_json()["results"] == []
+
+
+def test_catalog_artifact_search_ranks_names_sources_and_attributed_authors(client, public_skill_snapshots):
+    other, skill = public_skill_snapshots
+    evolved = skill["evolved"]
+    evolved["source"]["repository"] = "https://github.com/Fuzheado/wiki-skills"
+    evolved["skill"]["root"] = "skills/pageviews-api"
+    evolved["authors"] = [{"display": "Andrew Lih", "wiki_username": "Fuzheado", "github_login": "fuzheado"}]
+    other["name"] = "aaa"
+    other["description"] = "Lookup by Fuzheado"
+    path = "/v1/catalog/artifacts/"
+
+    def results(query):
+        return client.get(path, query_string={"q": query}).get_json()["results"]
+
+    assert results("lookup") == results("fuzheado") == [skill, other]
+    for query in ("fuzaheado", "fuzhado", "fuzheadoz", "fuzheado/wiki-skills", "Andrew Lih", "pageviews-api"):
+        assert results(query) == [skill], query
+    assert results("Fuzaheado Lih unknown") == []
+    assert results("fuzaheadoo") == []
+    assert results("Loh") == []
+    def suggestion(query):
+        return client.get(path, query_string={"q": query}).get_json()["suggested_author"]
+    assert suggestion("fuzaheado") == "fuzheado"
+    assert suggestion("fuzheado") is None
+    assert suggestion("pageviewx-api") is None
+    other["evolved"]["authors"] = [{"github_login": "fuxzaheado"}]
+    assert suggestion("fuzaheado") is None
+
+
+def test_catalog_artifact_detail_withdrawal_fails_closed(client, public_skill_snapshots):
+    artifact = public_skill_snapshots[0]
+    path = f"/v1/catalog/artifacts/{artifact['evolved']['artifact_id']}/"
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.get_json() == artifact
+    assert client.get(path.removesuffix("/")).get_json() == artifact
+
+    public_skill_snapshots.remove(artifact)
+    missing = client.get(path)
+    assert missing.status_code == 404
+    assert missing.headers["Cache-Control"] == "no-store"
+
+
+def test_canonical_catalog_relationships_use_reviewed_local_snapshots(client, public_skill_snapshots):
+    lookup = public_skill_snapshots[1]
+    add_canonical("alpha", {"name": "alpha", "title": "Alpha", "tool_type": "web app", "related_artifacts": [{"fake": True}]})
+    add_canonical("beta", {"name": "beta", "title": "Beta", "related_artifacts": [{"fake": True}]})
+    add_canonical("pending-card")
+    with db.session_scope() as session:
+        session.execute(update(CanonicalToolCache).where(CanonicalToolCache.tool_name == "pending-card").values(card_record=None))
+
+    detail = client.get("/v1/catalog/tools/alpha/")
+    assert detail.headers["Cache-Control"] == "no-store"
+    assert detail.get_json()["related_artifacts"] == [lookup]
+    assert detail.get_json()["tool_type"] == "web app"
+    missing_relationship = client.get("/v1/catalog/tools/beta/")
+    assert "related_artifacts" not in missing_relationship.get_json()
+    assert "no-store" not in missing_relationship.headers["Cache-Control"]
+
+    search = client.get("/v1/catalog/search/tools/?view=card&ordering=name")
+    assert search.headers["Cache-Control"] == "no-store"
+    assert search.get_json()["results"] == [
+        {"name": "alpha", "title": "Alpha", "tool_type": "web app", "related_artifacts": [lookup]},
+        {"name": "beta", "title": "Beta"},
+        None,
+    ]
+    assert client.get("/v1/catalog/search/tools/?q=no-such-tool").get_json()["results"] == []
+    public_skill_snapshots.remove(lookup)
+    assert "related_artifacts" not in client.get("/v1/catalog/tools/alpha/").get_json()
+    assert "no-store" not in client.get("/v1/catalog/search/tools/?view=card").headers["Cache-Control"]
+
+
+def test_catalog_artifacts_read_last_approved_revision_from_snapshot_store(client):
+    repository = "https://example.test/skills"
+    root = "skills/lookup"
+    original = skill_snapshots.build_bundle(
+        repository, root, "a" * 40, {"SKILL.md": b"---\nname: lookup\ndescription: Find wiki tools.\n---\nBrowse the catalog.\n"}
+    )
+    update_bundle = skill_snapshots.build_bundle(
+        repository, root, "b" * 40, {"SKILL.md": b"---\nname: lookup\ndescription: Updated instructions.\n---\nSearch by name.\n"}
+    )
+    artifact_id = original.snapshot.artifact_id
+    old_uri = original.snapshot.uri
+    digest = original.snapshot.digest
+    add_canonical("alpha")
+    with db.session_scope() as session:
+        skill_snapshots.store(session, original, approve_digest=None, reviewer="", tools=["alpha"])
+
+    search_path = "/v1/catalog/artifacts/?artifact_type=skill&q=lookup"
+    assert client.get(search_path).get_json()["results"] == []
+    with db.session_scope() as session:
+        skill_snapshots.store(session, original, approve_digest=digest, reviewer="Maintainer", tools=["alpha"])
+        skill_snapshots.store(session, update_bundle, approve_digest=None, reviewer="", tools=["alpha"])
+
+    artifact, = client.get(search_path).get_json()["results"]
+    assert artifact["evolved"]["artifact_id"] == artifact_id
+    assert artifact["evolved"]["revision"] == "a" * 40
+    assert artifact["evolved"]["content_sha256"] == digest
+    assert artifact["evolved"]["mcp"] == {"ready": True, "resource_uri": old_uri}
+    assert client.get("/v1/catalog/tools/alpha/").get_json()["related_artifacts"] == [artifact]
+    with db.session_scope() as session:
+        skill_snapshots.withdraw(session, artifact_id, digest, "Maintainer")
+
+    assert client.get(search_path).get_json()["results"] == []
+    assert "related_artifacts" not in client.get("/v1/catalog/tools/alpha/").get_json()
+
+
 def test_catalog_cached_compatibility_surface_never_falls_through_to_network(client, monkeypatch):
     monkeypatch.setattr(catalog_read, "replica_status", lambda: {"status": "idle"})
     monkeypatch.setattr(catalog_read, "cached_payload", lambda _url: None)
-    missing = client.get("/v1/catalog/schema/?format=openapi")
+    missing = client.get("/v1/catalog/crawler/runs/?page_size=12")
     assert missing.status_code == 503
     assert missing.get_json()["replica"] == {"status": "idle"}
 
     monkeypatch.setattr(
         catalog_read,
         "cached_payload",
-        lambda _url: (b'{"openapi":"3"}', "application/json", 200),
+        lambda _url: (b'{"results":[]}', "application/json", 200),
     )
-    cached = client.get("/v1/catalog/schema/?format=openapi")
+    cached = client.get("/v1/catalog/crawler/runs/?page_size=12")
     assert cached.status_code == 200
-    assert cached.get_json() == {"openapi": "3"}
+    assert cached.get_json() == {"results": []}
     assert cached.headers["X-Toolhub-Evolved-Source"] == "local-replica"
 
 

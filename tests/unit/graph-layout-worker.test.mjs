@@ -1,21 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from "node:assert/strict";
-import { performance } from "node:perf_hooks";
+import { cpuUsage } from "node:process";
 import { test } from "vitest";
 import { simulate } from "../../public_html/lib/workers/graph-layout-worker.js";
 
-// Stryker runs this suite from a copy of the repo under .stryker-tmp/sandbox-*,
-// against a `simulate` rewritten to report which expressions each test reached.
-// That bookkeeping costs real time -- the 2,000-node layout below lands around 6s
-// instrumented against 1s as authored -- which breaks the budget test twice over:
-// the assertion is false, and the run does not even reach it before vitest's 5s
-// timeout kills it. Neither says anything about the code. Left alone they failed
-// the dry run, and a failed dry run aborts the whole shard, so the nine other views
-// sharing it stopped being mutated over one stopwatch. As authored the budget
-// stands; instrumented the clock is ignored and only correctness is asserted, which
-// is the half that kills mutants anyway.
+// CPU time measures the layout cost when the test host is shared. Keep the
+// runner timeout separate so time spent waiting for a CPU cannot set that budget.
+// Stryker adds bookkeeping to simulate, so its dry run checks layout correctness.
 const INSTRUMENTED = import.meta.url.includes("/.stryker-tmp/sandbox-");
-const BUDGET_TIMEOUT = INSTRUMENTED ? 60_000 : 5_000;
+const CPU_BUDGET_MS = 5_000;
+const TEST_TIMEOUT_MS = 60_000;
 
 function seededNodes(count) {
 	return Array.from({ length: count }, (_, index) => {
@@ -67,10 +61,10 @@ test("worker layout is deterministic and pulls shared facets together", () => {
 });
 
 test(
-	"Barnes-Hut layout keeps a 2,000-node overview within its worker budget",
+	"Barnes-Hut layout keeps a 2,000-node overview within its CPU budget",
 	() => {
 		const nodes = seededNodes(2000);
-		const started = performance.now();
+		const started = cpuUsage();
 		const positions = simulate({
 			width: 1200,
 			height: 800,
@@ -83,11 +77,14 @@ test(
 			],
 			ticks: 40
 		});
-		const elapsed = performance.now() - started;
+		const { user, system } = cpuUsage(started);
+		const elapsed = (user + system) / 1000;
 
 		assert.equal(positions.length, nodes.length);
 		assert.ok(positions.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y)));
-		if (!INSTRUMENTED) assert.ok(elapsed < 5000, `2,000-node worker layout took ${Math.round(elapsed)}ms`);
+		if (!INSTRUMENTED) {
+			assert.ok(elapsed < CPU_BUDGET_MS, `2,000-node worker layout used ${Math.round(elapsed)}ms CPU`);
+		}
 	},
-	BUDGET_TIMEOUT
+	TEST_TIMEOUT_MS
 );

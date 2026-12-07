@@ -551,6 +551,19 @@ test("setActiveNav does not match a look-alike prefix and only marks the first m
 	assert.equal(links[1].classList.contains("is-active"), false);
 });
 
+test("the Tools link is current only for tool-specific search", () => {
+	buildNav();
+	for (const path of ["/skills", "/search?artifact_type=skill", "/search?q=fuzaheado"]) {
+		window.history.replaceState({}, "", path);
+		router.setActiveNav();
+		assert.deepEqual(activeHrefs("#nav-links"), []);
+		assert.deepEqual(activeHrefs("#nav-mobile"), []);
+	}
+	window.history.replaceState({}, "", "/search?q=fuzheado&artifact_type=tool");
+	router.setActiveNav();
+	assert.deepEqual(activeHrefs("#nav-links"), ["/search"]);
+});
+
 /* ---- render / commitView / errorHTML / loadingHTML -------------------- */
 
 test("loadingHTML renders a skeleton for every route and never a visible spinner", () => {

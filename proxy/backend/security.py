@@ -25,9 +25,13 @@ READ_LIMIT = 120
 # Facet discovery reads, per client address per rolling minute. Facet queries
 # are unauthenticated aggregate queries that the MCP server will fan out to.
 FACET_READ_LIMIT_PER_WINDOW = 120
-# MCP endpoint requests, per client address per rolling minute. The MCP server
-# exposes read-only catalog tools and is rate-limited to prevent abuse.
-MCP_LIMIT_PER_WINDOW = 60
+# MCP endpoint requests, per client address, per worker process. These
+# independent rolling budgets limit bursts and sustained polling.
+MCP_LIMIT_PER_SECOND = 10
+MCP_LIMIT_PER_MINUTE = 60
+MCP_LIMIT_PER_HOUR = 600
+# Preserve the old name for callers that mean the minute budget.
+MCP_LIMIT_PER_WINDOW = MCP_LIMIT_PER_MINUTE
 
 HTTP_UNAUTHORIZED = 401
 HTTP_FORBIDDEN = 403
@@ -126,7 +130,9 @@ class RollingLimit:
 _writes = RollingLimit(WRITE_LIMIT)
 _reads = RollingLimit(READ_LIMIT)
 _facets = RollingLimit(FACET_READ_LIMIT_PER_WINDOW)
-_mcp = RollingLimit(MCP_LIMIT_PER_WINDOW)
+_mcp_second = RollingLimit(MCP_LIMIT_PER_SECOND, 1.0)
+_mcp_minute = RollingLimit(MCP_LIMIT_PER_MINUTE, 60.0)
+_mcp_hour = RollingLimit(MCP_LIMIT_PER_HOUR, 3600.0)
 
 
 def clear_rate_limits() -> None:
@@ -134,7 +140,9 @@ def clear_rate_limits() -> None:
     _writes.clear()
     _reads.clear()
     _facets.clear()
-    _mcp.clear()
+    _mcp_second.clear()
+    _mcp_minute.clear()
+    _mcp_hour.clear()
 
 
 def read_rate_limited(client_addr: str | None) -> bool:
@@ -148,8 +156,16 @@ def facet_rate_limited(client_addr: str | None) -> bool:
 
 
 def mcp_rate_limited(client_addr: str | None) -> bool:
-    """Record one MCP endpoint request and report whether the caller is over the limit."""
-    return _mcp.exceeded(client_addr or "unknown")
+    """Record one MCP request against every rolling budget."""
+    key = client_addr or "unknown"
+    # Evaluate all three so a request blocked by a short window still counts
+    # toward the minute and hour budgets.
+    exceeded = (
+        _mcp_second.exceeded(key),
+        _mcp_minute.exceeded(key),
+        _mcp_hour.exceeded(key),
+    )
+    return any(exceeded)
 
 
 def csrf_ok(token: str) -> bool:

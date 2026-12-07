@@ -117,6 +117,50 @@ test("buildMemberships (via listMemberships) counts only published lists with na
 	assert.ok(listsUrls[0].includes("page_size=50"), listsUrls[0]);
 });
 
+test("list memberships reloads valid cached rows and normalizes numeric list IDs", async () => {
+	localStorage.setItem(
+		"toolhub-list-memberships:v1",
+		JSON.stringify({
+			ts: Date.now(),
+			entries: [
+				[
+					"valid",
+					[
+						{ id: "L1", title: "List One" },
+						{ id: 2, title: "List Two" },
+						null,
+						{ id: false, title: "Invalid" },
+						{ id: 3 }
+					]
+				],
+				["empty", []],
+				["invalid-list", {}],
+				[2, [{ id: "L2", title: "Invalid tool name" }]],
+				false
+			]
+		})
+	);
+	const fetch = vi.fn(globalThis.fetch);
+	globalThis.fetch = fetch;
+	vi.resetModules();
+	const freshSignals = await import("../../public_html/lib/core/signals.js");
+	const map = await freshSignals.listMemberships();
+	assert.deepEqual(
+		[...map],
+		[
+			[
+				"valid",
+				[
+					{ id: "L1", title: "List One" },
+					{ id: "2", title: "List Two" }
+				]
+			],
+			["empty", []]
+		]
+	);
+	assert.equal(fetch.mock.calls.length, 0);
+});
+
 test("attachEndorsements decorates each tool with its endorsement", async () => {
 	const tools = [{ name: "alpha" }, { name: "beta" }, { name: "missing" }];
 	const out = await signals.attachEndorsements(tools);

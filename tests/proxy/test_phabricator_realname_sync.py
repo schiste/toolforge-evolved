@@ -327,3 +327,33 @@ def test_a_handle_shaped_like_prose_is_never_turned_into_a_profile_url():
     _run(provider)
 
     assert provider.asked == []
+
+
+def test_new_duplicate_withdraws_previously_accepted_matching_key():
+    with db.session_scope() as session:
+        _account(session, "1001", "FirstDev")
+        first = _person(session, "1001", "FirstDev").id
+    assert _run(FakeProvider({"FirstDev": "Shared Name"}))["recorded"] == 1
+    with db.session_scope() as session:
+        _account(session, "1002", "SecondDev")
+        second = _person(session, "1002", "SecondDev").id
+    assert _run(FakeProvider({"SecondDev": "Shared Name"}))["retired"] == 1
+    with db.session_scope() as session:
+        assert _real_names(session, first) == _real_names(session, second) == set()
+
+
+def test_missing_profile_withdraws_matching_key_but_transport_failure_retains_it():
+    with db.session_scope() as session:
+        _account(session, "1001", "FirstDev")
+        person_id = _person(session, "1001", "FirstDev").id
+    assert _run(FakeProvider({"FirstDev": "Public Name"}))["recorded"] == 1
+    with db.session_scope() as session:
+        session.get(PhabricatorProfileProjection, "firstdev").checked_at = (
+            utcnow() - sync.PROFILE_TTL - timedelta(days=1)
+        )
+        sync._set_cursor(session, "")
+    outage = _run(FakeProvider({}, failing={"FirstDev"}))
+    assert outage["interrupted"] and not outage["retired"]
+    assert _run(FakeProvider({}))["retired"] == 1
+    with db.session_scope() as session:
+        assert not _real_names(session, person_id)

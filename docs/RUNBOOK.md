@@ -891,6 +891,17 @@ Jobs are configured with Toolforge file logs. If the central `jobs logs`
 endpoint has no retained stream, inspect the paths shown by
 `toolforge jobs list -o long`, usually `~/catalog-sync.out` and
 `~/catalog-sync.err`, without treating old appended errors as a current run.
+`toolinfo-source-index` emits unbuffered `toolinfo-sources-progress` lines at
+each phase and after each completed feed. Checkpoints include aggregate counts
+and the process high-water RSS in MiB, but no feed URLs or tool names. If a run
+stops, the last checkpoint narrows it to the next feed or final enrichment.
+Attestation and graph-enrichment checkpoints also report `batchSources` and
+`batchToolNames`; work flushes after 10 changed sources or 2,000 distinct tool
+names are queued. The check runs after each feed; a changed feed may contribute
+both removed names from its previous generation and up to 10,000 current items,
+so its name count can exceed the threshold. Each feed body is capped at 8 MiB.
+`peakRssMiB` is sampled at the checkpoint, so it cannot show memory allocated
+later in a phase that is killed before its next checkpoint.
 
 Every scheduled job is wrapped by `tools/job_guard.sh`. A non-zero child exit
 increments that job's consecutive-failure streak; the third consecutive failure
@@ -913,6 +924,35 @@ sh ~/repo/tools/job_guard.sh --job-name catalog-sync --reset
 
 The reset only clears the guard; it does not run the job immediately. Use
 `toolforge jobs run` for a controlled manual run.
+
+The worker endpoint also reads this guard directory. A recent
+`.<job>.lock` heartbeat appears as **In progress**; a heartbeat at least 330
+seconds old appears as **Interrupted**, because the guard has no recent
+liveness signal or completion record. The guard writes `.<job>.run` with the
+run's start time while it holds the lock, so the worker detail page and
+watchdog can identify the run. A `<job>.state` value of `disabled=1` appears as
+**Disabled**. Those states are included in the watchdog's failure mail. If the
+endpoint only shows database run history, check that the webservice can read
+the same guard directory as the jobs:
+
+```sh
+stat -c '%y %n' ~/.toolhub-job-guard/.toolinfo-source-index.lock
+cat ~/.toolhub-job-guard/.toolinfo-source-index.run
+cat ~/.toolhub-job-guard/toolinfo-source-index.state
+```
+
+An absent lock means the guard does not show an active or abandoned run; check
+the schedule and recent run record if the process has not acquired its lock yet.
+If a job was OOM-killed, its final output and pod memory samples may already
+have expired. Compare the last progress checkpoint's peak RSS with the declared
+memory limit, then check any retained Prometheus series before changing fetch
+or batching strategy. A checkpoint is emitted after each completed feed, so an
+OOM during a feed leaves the preceding high-water mark and processed count.
+
+`job-watchdog` mails when the set of alarming workers changes, then sends a
+daily reminder while the same set remains unresolved. It still reports every
+alarming worker on `/workers`; the notification cooldown only prevents the
+hourly schedule from sending the same email repeatedly.
 
 The crawler exits non-zero (→ failure email) when any URL errored; per-run
 results are also stored in the `crawler_runs` table. A name that already exists
@@ -1273,7 +1313,7 @@ metrics and external checks were installed.
 | -------------------------------- | --------------------------- | -------------------------------------------------------------------------------------- |
 | `/livez` successful probes       | >= 99.9%                    | Check `webservice status` and `~/uwsgi.log`; restart a wedged worker                   |
 | `/readyz` successful probes      | >= 99.5%                    | Check ToolsDB reachability, pool exhaustion, and `TOOLHUB_DB_URL`                      |
-| HTTP request p95                 | < 500 ms                    | Split by normalized route in request logs; inspect DB/query and static transfer time   |
+| HTTP request p95                 | < 500 ms                    | Check slow routes in the monitor artifact; inspect query and transfer time             |
 | HTTP 5xx share                   | < 1%                        | Correlate route/status metrics with `X-Request-ID` in `~/uwsgi.log`                    |
 | Published catalog generation age | < 2 hours outside incidents | Check `/v1/catalog/health/` and projection/synchronization job state; retain last good |
 
@@ -1294,6 +1334,15 @@ another worker's. Because those counters are per-worker
 and reset on restart, use a durable multi-worker Prometheus service for exact
 30-day SLO and burn-rate accounting; the endpoint and thresholds are compatible
 with that upgrade.
+
+For `http-p95`, open `production-health.json` and check `windowSlowRequestsByRoute`.
+It ranks normalized method and route pairs by requests slower than 500 ms. Check
+`windowSlowRequestsByRouteSource` before correlating the counts with worker jobs.
+`interval` matches the sampled worker's window, `restart` covers its uptime since
+restart, `lifetime` is a fallback without a comparable baseline, and `unavailable`
+means the exporter supplied no route latency series. To pin down the cause, match
+that window and route to request durations in `~/uwsgi.log` and the public
+worker run history. The counters omit query strings and request bodies.
 
 ## Incidents
 

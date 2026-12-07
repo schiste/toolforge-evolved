@@ -10,15 +10,18 @@ DEST="${TOOLHUB_BACKUP_DIR:-$HOME/backups}"
 HOST="${TOOLHUB_DB_HOST:-tools.db.svc.wikimedia.cloud}"
 KEEP=14
 
+umask 077
 mkdir -p "$DEST"
 STAMP="$(date -u +%Y%m%d-%H%M)"
 OUT="$DEST/$DB-$STAMP.sql.gz"
-TMP="$(mktemp "$DEST/$DB-$STAMP.XXXXXX.sql")"
+TMP="$(mktemp -d "$DEST/.$DB-$STAMP.XXXXXX")"
 
 cleanup() {
-	rm -f "$TMP"
+	rm -f "$TMP/dump.sql" "$TMP/dump.sql.gz"
+	rmdir "$TMP"
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 if command -v mariadb-dump >/dev/null 2>&1; then
 	DUMP_BIN="mariadb-dump"
@@ -30,8 +33,9 @@ else
 fi
 
 # replica.my.cnf holds the tool's ToolsDB credentials (standard on Toolforge).
-"$DUMP_BIN" --defaults-file="$HOME/replica.my.cnf" -h "$HOST" "$DB" >"$TMP"
-gzip -c "$TMP" >"$OUT"
+"$DUMP_BIN" --defaults-file="$HOME/replica.my.cnf" --single-transaction --quick -h "$HOST" "$DB" >"$TMP/dump.sql"
+gzip -c "$TMP/dump.sql" >"$TMP/dump.sql.gz"
+mv -- "$TMP/dump.sql.gz" "$OUT"
 echo "backup: wrote $OUT ($(du -h "$OUT" | cut -f1))"
 
 # Rotate: keep the newest $KEEP dumps.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { $, $$, esc, wrapTabFocus } from "../core/dom.js";
+import { $, $$, wrapTabFocus } from "../core/dom.js";
 import { fmt, t } from "../core/i18n.js";
-import { navigateTo } from "../core/routing.js";
+import { navigateTo, parseRoute, skillsCatalogHref } from "../core/routing.js";
 import { icon } from "../atoms/icon.js";
 
 const PALETTE_ID = "command-palette";
@@ -86,6 +86,22 @@ function actions() {
 			keywords: ["tools", "search", "browse", "catalog"]
 		},
 		{
+			id: "skills",
+			title: t("commandPalette.browseSkills", "Browse AI skills"),
+			description: t("commandPalette.skillsDesc", "Search the catalog of published skills."),
+			href: skillsCatalogHref(),
+			iconName: "book",
+			keywords: ["skills"]
+		},
+		{
+			id: "people",
+			title: t("commandPalette.people", "People"),
+			description: t("commandPalette.peopleDesc", "Search for people by name or username."),
+			href: "/people",
+			iconName: "group",
+			keywords: ["people", "authors", "maintainers", "profiles", "contributors", "users", "username"]
+		},
+		{
 			id: "my-tools",
 			title: t("commandPalette.myTools", "My tools"),
 			description: t(
@@ -119,14 +135,6 @@ function actions() {
 			href: "/graph",
 			iconName: "globe",
 			keywords: ["graph", "relationships", "network"]
-		},
-		{
-			id: "people",
-			title: t("commandPalette.people", "People"),
-			description: t("commandPalette.peopleDesc", "Find tool authors and maintainers."),
-			href: "/people",
-			iconName: "group",
-			keywords: ["people", "authors", "maintainers", "profiles", "contributors"]
 		},
 		{
 			id: "recent",
@@ -221,25 +229,37 @@ function matches(action, terms) {
 	return terms.every((term) => haystack.includes(term));
 }
 
-/** @param {string} query */
-export function commandItems(query) {
+/** @param {string} query @param {boolean} [searchSkills] */
+export function commandItems(query, searchSkills = false) {
 	const clean = query.trim();
 	const terms = norm(clean).split(/\s+/).filter(Boolean);
+	const matchingActions = actions().filter((action) => matches(action, terms));
+	if (!clean) return matchingActions;
+
+	const encoded = encodeURIComponent(clean);
 	/** @type {CommandItem[]} */
-	const items = clean
-		? [
-				{
-					id: "search",
-					title: t("commandPalette.searchFor", "Search Toolhub for “$1”", clean),
-					description: t("commandPalette.searchForDesc", "Open full search results."),
-					href: `/search?q=${encodeURIComponent(clean)}`,
-					iconName: "search",
-					keywords: [],
-					search: true
-				}
-			]
-		: [];
-	return [...items, ...actions().filter((action) => matches(action, terms))];
+	const items = [
+		{
+			id: "search",
+			title: t("commandPalette.searchFor", "Search Toolhub for “$1”", clean),
+			description: t("commandPalette.searchForDesc", "Find matching tools, skills, and people."),
+			href: `/search?q=${encoded}`,
+			iconName: "search",
+			keywords: [],
+			search: true
+		}
+	];
+	if (searchSkills) {
+		items.unshift({
+			id: "search-skills",
+			title: t("commandPalette.searchSkillsFor", "Search AI skills for “$1”", clean),
+			description: t("commandPalette.skillsDesc", "Search the catalog of published skills."),
+			href: skillsCatalogHref({ q: clean }),
+			iconName: "book",
+			keywords: []
+		});
+	}
+	return [...items, ...matchingActions];
 }
 
 /** @param {number} index */
@@ -268,7 +288,7 @@ export function syncCommandPaletteChrome() {
 	$("[data-command-shortcut]")?.replaceChildren(shortcut);
 	$("[aria-controls='command-palette']")?.setAttribute(
 		"aria-label",
-		t("commandPalette.openWithShortcut", "Search tools and actions ($1)", shortcut)
+		t("commandPalette.openWithShortcut", "Search tools, skills, people, and actions ($1)", shortcut)
 	);
 }
 
@@ -282,12 +302,47 @@ function setPageInert(on) {
 	});
 }
 
+/** @param {CommandItem} item @param {number} index */
+function renderOption(item, index) {
+	const row = document.createElement("li");
+	row.setAttribute("role", "presentation");
+	const button = document.createElement("button");
+	button.type = "button";
+	button.className = "command-palette__item";
+	button.classList.toggle("is-active", index === activeIndex);
+	button.id = optionId(index);
+	button.setAttribute("role", "option");
+	button.setAttribute("aria-selected", String(index === activeIndex));
+	button.tabIndex = -1;
+	button.dataset.commandIndex = String(index);
+	const glyph = document.createElement("span");
+	glyph.className = "command-palette__item-icon";
+	glyph.setAttribute("aria-hidden", "true");
+	glyph.innerHTML = icon(item.iconName);
+	const text = document.createElement("span");
+	text.className = "command-palette__item-text";
+	const title = document.createElement("span");
+	title.className = "command-palette__item-title";
+	title.textContent = item.title;
+	const description = document.createElement("span");
+	description.className = "command-palette__item-desc";
+	description.textContent = item.description;
+	text.append(title, description);
+	button.append(glyph, text);
+	row.append(button);
+	return row;
+}
+
 function render() {
 	const field = input();
 	const results = list();
 	const live = status();
 	if (!field || !results) return;
-	currentItems = commandItems(field.value);
+	const section = parseRoute().path.split("/")[1];
+	const searchSkills =
+		section === "skills" ||
+		(section === "search" && new URLSearchParams(location.search).get("artifact_type") === "skill");
+	currentItems = commandItems(field.value, searchSkills);
 	activeIndex = currentItems.length === 0 ? -1 : Math.min(Math.max(activeIndex, 0), currentItems.length - 1);
 	field.setAttribute("aria-activedescendant", activeIndex >= 0 ? optionId(activeIndex) : "");
 	if (currentItems.length === 0) {
@@ -295,19 +350,7 @@ function render() {
 		if (live) live.textContent = t("commandPalette.noResults", "No matching actions");
 		return;
 	}
-	results.innerHTML = currentItems
-		.map(
-			(item, index) => `<li role="presentation">
-				<button class="command-palette__item${index === activeIndex ? " is-active" : ""}" id="${optionId(index)}" type="button" role="option" aria-selected="${index === activeIndex}" tabindex="-1" data-command-index="${index}">
-					<span class="command-palette__item-icon" aria-hidden="true">${icon(item.iconName)}</span>
-					<span class="command-palette__item-text">
-						<span class="command-palette__item-title">${esc(item.title)}</span>
-						<span class="command-palette__item-desc">${esc(item.description)}</span>
-					</span>
-				</button>
-			</li>`
-		)
-		.join("");
+	results.replaceChildren(...currentItems.map((item, index) => renderOption(item, index)));
 	if (live) {
 		live.textContent = t(
 			"commandPalette.resultCount",

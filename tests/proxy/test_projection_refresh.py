@@ -2,6 +2,7 @@
 """Regression coverage for the last-good projection orchestration."""
 
 import contextlib
+import json
 import sys
 from pathlib import Path
 
@@ -321,3 +322,95 @@ def test_retiring_people_skips_rather_than_racing_when_the_lock_is_held(monkeypa
 
     assert projection_refresh._drain_canonical_retirements()["status"] == "locked"
     assert drained == [], "a denied lock must not fall through to the write"
+
+
+def test_projection_refresh_does_not_publish_partial_catalog(monkeypatch, tmp_path):
+    handoff = tmp_path / "summary.json"
+    monkeypatch.setenv("TOOLHUB_JOB_SUMMARY_FILE", str(handoff))
+    monkeypatch.setattr(projection_refresh.job_runner, "configure", lambda **_kwargs: None)
+    monkeypatch.setattr(
+        projection_refresh,
+        "_sync_plan",
+        lambda *_args, **_kwargs: {"toolhubAccounts": False, "toolforgeAccounts": False, "catalog": True},
+    )
+    monkeypatch.setattr(
+        projection_refresh,
+        "_run_catalog_sync",
+        lambda: {"phase": "backfill", "completed": False},
+    )
+    monkeypatch.setattr(
+        projection_refresh, "_identity_fingerprint", lambda: pytest.fail("partial inputs cannot publish")
+    )
+
+    assert projection_refresh.main([]) == projection_refresh.job_contract.EXIT_SKIPPED
+
+    with db.session_scope() as session:
+        persisted = session.get(ApiCacheMeta, projection_refresh.RUN_META_KEY)
+        assert '"status":"deferred"' in persisted.value
+        assert session.get(ApiCacheMeta, projection_refresh.IDENTITY_META_KEY) is None
+
+
+def test_projection_failure_hands_off_phase_without_internal_exception_text(monkeypatch, tmp_path):
+    handoff = tmp_path / "summary.json"
+    monkeypatch.setenv("TOOLHUB_JOB_SUMMARY_FILE", str(handoff))
+    monkeypatch.setattr(
+        projection_refresh,
+        "_sync_plan",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("internal detail")),
+    )
+    with pytest.raises(RuntimeError, match="internal detail"):
+        projection_refresh.run()
+
+    assert json.loads(handoff.read_text()) == {
+        "status": "failed",
+        "failurePhase": "parallel-sync",
+        "failureCategory": "unexpected",
+    }
+
+
+@pytest.mark.parametrize(("fail_on", "phase"), [(1, "setup"), (2, "persist-report")])
+def test_refresh_reports_persistence_failures(monkeypatch, tmp_path, fail_on, phase):
+    handoff = tmp_path / "summary.json"
+    monkeypatch.setenv("TOOLHUB_JOB_SUMMARY_FILE", str(handoff))
+    original = RuntimeError("internal persistence detail")
+    attempts = 0
+
+    def persist(_report):
+        nonlocal attempts
+        attempts += 1
+        if attempts >= fail_on:
+            raise original
+
+    def wait_for_input(_plan):
+        raise projection_refresh.ProjectionRefreshDeferredError("catalog not ready")
+
+    monkeypatch.setattr(projection_refresh, "_persist", persist)
+    monkeypatch.setattr(projection_refresh, "_parallel_sync", wait_for_input)
+    with pytest.raises(RuntimeError) as raised:
+        projection_refresh.run()
+
+    assert raised.value is original
+    assert json.loads(handoff.read_text()) == {
+        "status": "failed",
+        "failurePhase": phase,
+        "failureCategory": "unexpected",
+    }
+
+
+def test_projection_refresh_defers_a_contended_identity_writer(monkeypatch):
+    @contextlib.contextmanager
+    def denied(name):
+        assert name == "toolhub-evolved:people-reconcile"
+        yield False
+
+    monkeypatch.setattr(projection_refresh.db, "advisory_lock", denied)
+    monkeypatch.setattr(projection_refresh, "_parallel_sync", lambda _plan: {})
+    monkeypatch.setattr(projection_refresh, "_drain_canonical_retirements", lambda: {})
+    monkeypatch.setattr(projection_refresh, "_identity_fingerprint", lambda: "new")
+    monkeypatch.setattr(projection_refresh.catalog_statistics, "snapshot", lambda **_: pytest.fail("deferred"))
+
+    report = projection_refresh.run()
+    assert report["status"] == "deferred"
+    assert report["reason"] == "identity publication already running"
+    with db.session_scope() as session:
+        assert session.get(ApiCacheMeta, projection_refresh.IDENTITY_META_KEY) is None

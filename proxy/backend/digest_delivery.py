@@ -262,14 +262,17 @@ def _deliver_one(
         subscription = session.get(DigestSubscription, delivery.subscription_id) if delivery is not None else None
     if delivery is None or edition is None or subscription is None:
         return "skipped"
-    if not subscription.active:
-        with db.session_scope() as session:
-            stale = session.get(DigestDelivery, delivery_id)
-            if stale is not None:  # pragma: no branch - delete-mid-cancellation operator race
-                stale.status = "cancelled"
-        return "cancelled"
     try:
-        subscription = _current_identity(subscription.id, wiki, provider, identity_cache)
+        if subscription.active:
+            subscription = _current_identity(subscription.id, wiki, provider, identity_cache)
+        # Identity verification performs external reads. The subscription it
+        # reloads can already contain an opt-out made during that interval.
+        if not subscription.active:
+            with db.session_scope() as session:
+                stale = session.get(DigestDelivery, delivery_id)
+                if stale is not None:  # pragma: no branch - delete-mid-cancellation operator race
+                    stale.status = "cancelled"
+            return "cancelled"
         external_id = _deliver(edition, subscription, wiki)
     except (OSError, RuntimeError, ValueError, WikimediaAPIError) as exc:
         return _record_failure(delivery_id, subscription.id, exc, now)

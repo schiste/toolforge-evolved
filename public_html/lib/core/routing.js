@@ -3,6 +3,14 @@
 export function toolHref(name) {
 	return `/tools/${encodeURIComponent(name)}`;
 }
+/** @param {{ q?: string, page?: number, id?: string }} options */
+export function skillsCatalogHref({ q = "", page = 1, id = "" } = {}) {
+	const params = new URLSearchParams();
+	if (q) params.set("q", q);
+	if (page > 1) params.set("page", String(page));
+	if (id) params.set("artifact_id", id);
+	return params.size > 0 ? `/skills?${params}` : "/skills";
+}
 /** @param {string} id */
 export function listHref(id) {
 	return `/lists/${encodeURIComponent(id)}`;

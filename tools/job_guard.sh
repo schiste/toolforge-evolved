@@ -130,6 +130,7 @@ esac
 STATE_DIR="${TOOLHUB_JOB_GUARD_DIR:-$HOME/.toolhub-job-guard}"
 STATE_FILE="$STATE_DIR/$JOB_NAME.state"
 LOCK_DIR="$STATE_DIR/.$JOB_NAME.lock"
+RUN_FILE="$STATE_DIR/.$JOB_NAME.run"
 mkdir -p "$STATE_DIR"
 
 lock_age_seconds() {
@@ -164,13 +165,26 @@ heartbeat=""
 # It exits on its own if the lock disappears, so a reclaimed owner stops
 # refreshing a directory that now belongs to somebody else.
 if [ "$STALE_AFTER" -gt 0 ] && [ "$HEARTBEAT_SECONDS" -gt 0 ]; then
-	# Detached from this run's stdout and stderr, not merely silent. Killing the
-	# subshell does not kill the `sleep` it is blocked in, and an orphaned sleep
-	# holding the job's output pipe keeps any caller that reads to EOF waiting
-	# out the full interval after the run is over -- which is every caller that
-	# captures output, the test harness included.
+	# Wait for the timer as an asynchronous child so a shutdown trap can stop
+	# and reap it without leaving a timer running after the job exits.
 	(
-		while sleep "$HEARTBEAT_SECONDS"; do
+		stop_requested=0
+		timer_pid=""
+		stop_heartbeat() {
+			stop_requested=1
+			if [ -n "$timer_pid" ]; then
+				kill "$timer_pid" 2>/dev/null || true
+				wait "$timer_pid" 2>/dev/null || true
+				exit 0
+			fi
+		}
+		trap stop_heartbeat HUP INT TERM
+		while [ "$stop_requested" -eq 0 ]; do
+			sleep "$HEARTBEAT_SECONDS" &
+			timer_pid=$!
+			[ "$stop_requested" -eq 0 ] || stop_heartbeat
+			wait "$timer_pid" || exit 0
+			timer_pid=""
 			# -c so this can only ever update an existing directory. A plain
 			# touch would recreate a reclaimed lock as a *file*, which mkdir can
 			# never take again -- the job would be locked out permanently by the
@@ -188,6 +202,7 @@ cleanup() {
 		kill "$heartbeat" 2>/dev/null || true
 		wait "$heartbeat" 2>/dev/null || true
 	fi
+	rm -f "$RUN_FILE"
 	rmdir "$LOCK_DIR" 2>/dev/null || true
 }
 terminated() {
@@ -251,6 +266,7 @@ SUMMARY_FILE="$STATE_DIR/$JOB_NAME.summary.json"
 rm -f "$SUMMARY_FILE"
 export TOOLHUB_JOB_SUMMARY_FILE="$SUMMARY_FILE"
 run_started="$(date +%s)"
+printf '%s\n' "$run_started" > "$RUN_FILE"
 set +e
 # Started in the background and waited for, not run in the foreground. A shell
 # waiting on a foreground command defers a trapped signal until that command

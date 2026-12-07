@@ -3,15 +3,16 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import os
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 from sqlalchemy import func, select
 
 from backend import job_catalog, job_runs
 from backend.models import JobRun, utcnow
-
-if TYPE_CHECKING:
-    from datetime import datetime
 
 # A schedule slips for ordinary reasons — contention, a slow upstream, a
 # restart — so lateness alone is not a fault. Silence for many periods is:
@@ -20,12 +21,16 @@ if TYPE_CHECKING:
 LATE_PERIODS = 3
 STALLED_PERIODS = 10
 RECENT_RUNS = 10
+GUARD_STALE_AFTER_SECONDS = 330
 
 STATUS_HEALTHY = "healthy"
 STATUS_FAILING = "failing"
 STATUS_LATE = "late"
 STATUS_STALLED = "stalled"
 STATUS_UNKNOWN = "unknown"
+STATUS_RUNNING = "running"
+STATUS_INTERRUPTED = "interrupted"
+STATUS_DISABLED = "disabled"
 
 
 def _iso(value: datetime | None) -> str:
@@ -54,6 +59,43 @@ def _status(job: job_catalog.ScheduledJob, last: JobRun | None, minutes_since: f
     return STATUS_HEALTHY
 
 
+def _guard_status(job: job_catalog.ScheduledJob, now: datetime) -> dict[str, Any]:
+    """Read the job guard's shared heartbeat and breaker state when available.
+
+    A hard-killed process cannot write a ``JobRun`` row. The guard lock is the
+    evidence left behind: a recent heartbeat means a run is in progress, while
+    an old heartbeat means that run was interrupted. The guard's state file is
+    also authoritative for jobs disabled by its circuit breaker.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", job.name):
+        return {}
+    state_dir = Path(os.environ.get("TOOLHUB_JOB_GUARD_DIR") or Path.home() / ".toolhub-job-guard")
+    state_file = state_dir / f"{job.name}.state"
+    try:
+        disabled = any(line.strip() == "disabled=1" for line in state_file.read_text(encoding="utf-8").splitlines())
+    except (OSError, UnicodeError):
+        disabled = False
+
+    lock_dir = state_dir / f".{job.name}.lock"
+    try:
+        heartbeat_at = datetime.fromtimestamp(lock_dir.stat().st_mtime, tz=UTC).replace(tzinfo=None)
+    except (OSError, OverflowError, ValueError):
+        return {"status": STATUS_DISABLED} if disabled else {}
+
+    heartbeat_age = max(0, round((now - heartbeat_at).total_seconds()))
+    status = STATUS_INTERRUPTED if heartbeat_age >= GUARD_STALE_AFTER_SECONDS else STATUS_RUNNING
+    try:
+        started_epoch = int((state_dir / f".{job.name}.run").read_text(encoding="utf-8").strip())
+        started_at = datetime.fromtimestamp(started_epoch, tz=UTC).replace(tzinfo=None)
+    except (OSError, UnicodeError, ValueError, OverflowError):
+        started_at = None
+    return {
+        "status": status,
+        "current_run_started_at": started_at,
+        "heartbeat_age_seconds": heartbeat_age,
+    }
+
+
 def _definitions() -> dict[str, str]:
     """How each status was decided, in the payload that reports it.
 
@@ -67,10 +109,16 @@ def _definitions() -> dict[str, str]:
         ),
         STATUS_LATE: f"No run for {LATE_PERIODS} or more of this job's own scheduled periods.",
         STATUS_FAILING: (
-            "The most recent run exited non-zero. A job that has also gone silent reads as stalled instead, "
-            "because silence is the more urgent fault."
+            "The most recent recorded run exited non-zero. A live guard heartbeat, interrupted run, or disabled "
+            "breaker is reported directly when that evidence is available."
         ),
         STATUS_STALLED: f"No run for {STALLED_PERIODS} or more periods, so the schedule is not being honoured.",
+        STATUS_RUNNING: "The job guard has a recent heartbeat for a run that has not finished yet.",
+        STATUS_INTERRUPTED: (
+            f"The job guard lock has had no heartbeat for {GUARD_STALE_AFTER_SECONDS} seconds, "
+            "so the guard cannot confirm that the run is still active or that it recorded a result."
+        ),
+        STATUS_DISABLED: "The job guard circuit breaker has disabled this worker after repeated failures.",
         STATUS_UNKNOWN: "No run has been recorded yet, which is expected for a newly added worker.",
     }
 
@@ -88,6 +136,8 @@ def _entry(
     list must not compute red differently.
     """
     minutes_since = (now - last.started_at).total_seconds() / 60 if last else None
+    guard = _guard_status(job, now)
+    status = guard.get("status", _status(job, last, minutes_since))
     return {
         "name": job.name,
         "description": job.description,
@@ -95,13 +145,15 @@ def _entry(
         "continuous": job.continuous,
         "expectedIntervalMinutes": job.expected_interval_minutes,
         "timeoutSeconds": job.timeout_seconds,
-        "status": _status(job, last, minutes_since),
+        "status": status,
         "lastRunAt": _iso(last.started_at if last else None),
         "lastRunSucceeded": bool(last.succeeded) if last else None,
         "lastRunDurationSeconds": last.duration_seconds if last else None,
         "lastRunExitCode": last.exit_code if last else None,
         "lastSuccessAt": _iso(last_success_at),
         "minutesSinceLastRun": round(minutes_since) if minutes_since is not None else None,
+        "currentRunStartedAt": _iso(guard.get("current_run_started_at")),
+        "guardHeartbeatAgeSeconds": guard.get("heartbeat_age_seconds"),
     }
 
 

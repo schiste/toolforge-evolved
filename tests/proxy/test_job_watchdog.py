@@ -2,8 +2,10 @@
 """The watchdog turns a worker's silence into the one signal Toolforge mails."""
 
 import json
+import os
 import re
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -14,12 +16,13 @@ sys.path.insert(0, str(ROOT / "proxy"))
 
 import job_watchdog as job  # noqa: E402
 from backend import db, job_watchdog as watchdog, workers  # noqa: E402
-from backend.models import JobRun  # noqa: E402
+from backend.models import JobRun, utcnow  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def fresh_db(monkeypatch):
+def fresh_db(monkeypatch, tmp_path):
     monkeypatch.setenv("TOOLHUB_DB_URL", "sqlite://")
+    monkeypatch.setenv("TOOLHUB_JOB_GUARD_DIR", str(tmp_path / "guard"))
     db.configure("sqlite://")
     db.init_schema()
 
@@ -69,6 +72,108 @@ def test_a_worker_merely_running_behind_is_alarming_too():
     hourly = next(job for job in _catalog() if job.expected_interval_minutes == 60 and not job.continuous)
     report = _check_with({"job_name": hourly.name, "minutes_ago": 60 * workers.LATE_PERIODS + 5})
     assert hourly.name in report["late"]
+
+
+def test_notification_timestamp_parser_accepts_utc_and_rejects_bad_values():
+    assert watchdog._parse_utc("2026-12-04T18:00:00Z") == datetime(2026, 12, 4, 18)
+    assert watchdog._parse_utc("2026-12-04T18:00:00") == datetime(2026, 12, 4, 18)
+    assert watchdog._parse_utc(None) is None
+    assert watchdog._parse_utc("") is None
+    assert watchdog._parse_utc("not-a-timestamp") is None
+    assert watchdog._parse_utc("0001-01-01T00:00:00+23:59") is None
+
+
+def test_alarm_signature_rejects_legacy_and_filters_malformed_entries():
+    assert watchdog._signature(None) is None
+    assert watchdog._signature([None, {}, {"name": 7, "status": "late"}, {"name": "crawler", "status": None}]) == ()
+
+
+def test_an_interrupted_guard_run_alarms_before_a_database_run_would_be_late():
+    guard_dir = Path(os.environ["TOOLHUB_JOB_GUARD_DIR"])
+    lock_dir = guard_dir / ".toolinfo-source-index.lock"
+    lock_dir.mkdir(parents=True)
+    (guard_dir / ".toolinfo-source-index.run").write_text(str(int(time.time()) - 8 * 60))
+    stale_at = time.time() - workers.GUARD_STALE_AFTER_SECONDS
+    os.utime(lock_dir, (stale_at, stale_at))
+
+    report = _check_with({"job_name": "toolinfo-source-index", "minutes_ago": 60})
+
+    assert "toolinfo-source-index" in report["interrupted"]
+    alert = next(item for item in report["alarming"] if item["name"] == "toolinfo-source-index")
+    assert alert["currentRunStartedAt"]
+    assert alert["guardHeartbeatAgeSeconds"] >= workers.GUARD_STALE_AFTER_SECONDS
+
+
+def test_a_guard_disabled_worker_alarms_even_without_a_recent_run_record():
+    guard_dir = Path(os.environ["TOOLHUB_JOB_GUARD_DIR"])
+    guard_dir.mkdir()
+    (guard_dir / "toolinfo-source-index.state").write_text("failure_streak=3\ndisabled=1\n")
+
+    report = _check_with()
+
+    assert "toolinfo-source-index" in report["disabled"]
+
+
+def test_the_same_alarm_is_not_emailed_every_hour():
+    _check_with({"job_name": "crawler", "minutes_ago": 10 * 24 * 60})
+    with db.session_scope() as session:
+        first = watchdog.check(session)
+    assert first["notificationRequired"] is True
+
+    now = utcnow()
+    job.job_runs.record(job.JOB_NAME, now - timedelta(seconds=1), now, 0, summary=first)
+    with db.session_scope() as session:
+        repeated = watchdog.check(session)
+
+    assert repeated["alarming"]
+    assert repeated["notificationRequired"] is False
+    assert repeated["lastNotifiedAt"] == first["lastNotifiedAt"]
+
+
+def test_a_daily_reminder_is_emailed_again():
+    _check_with({"job_name": "crawler", "minutes_ago": 10 * 24 * 60})
+    with db.session_scope() as session:
+        first = watchdog.check(session)
+    old = utcnow() - timedelta(days=2)
+    old_summary = {**first, "lastNotifiedAt": old.isoformat(timespec="seconds") + "Z"}
+    job.job_runs.record(job.JOB_NAME, old - timedelta(seconds=1), old, 0, summary=old_summary)
+
+    with db.session_scope() as session:
+        reminder = watchdog.check(session)
+
+    assert reminder["notificationRequired"] is True
+
+
+def test_a_changed_alarm_set_is_emailed_again():
+    _check_with({"job_name": "crawler", "minutes_ago": 10 * 24 * 60})
+    with db.session_scope() as session:
+        first = watchdog.check(session)
+    now = utcnow()
+    job.job_runs.record(job.JOB_NAME, now - timedelta(seconds=1), now, 0, summary=first)
+
+    with db.session_scope() as session:
+        _run(session, "people-reconcile", minutes_ago=22 * 24 * 60)
+        session.flush()
+        changed = watchdog.check(session)
+
+    assert changed["notificationRequired"] is True
+    assert {entry["name"] for entry in changed["alarming"]} >= {"crawler", "people-reconcile"}
+
+
+def test_a_suppressed_alert_exits_successfully_without_another_email(monkeypatch, capsys):
+    monkeypatch.setattr(
+        watchdog,
+        "check",
+        lambda _session: {
+            "checked": 1,
+            "alarming": [{"name": "crawler", "status": "late"}],
+            "neverRan": [],
+            "notificationRequired": False,
+        },
+    )
+
+    assert job.main() == 0
+    assert capsys.readouterr().err == ""
 
 
 def _catalog():

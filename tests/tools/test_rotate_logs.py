@@ -122,3 +122,54 @@ def test_jobs_manifest_runs_rotate_logs_under_job_guard():
     assert "- name: rotate-logs" in manifest
     assert "job_guard.sh --job-name rotate-logs" in manifest
     assert "tools/rotate-logs.sh" in manifest
+
+
+def _run_with_stub(tmp_path, name, program):
+    command = tmp_path / name
+    command.write_text("#!/bin/sh\n" + program)
+    command.chmod(0o700)
+    return subprocess.run(
+        ["sh", str(ROTATE)],
+        env={
+            **os.environ,
+            "PATH": str(tmp_path) + ":/usr/bin:/bin",
+            "TOOLHUB_LOG_DIR": str(tmp_path),
+            "TOOLHUB_LOG_MAX_BYTES": "1",
+        },
+        capture_output=True,
+        check=False,
+    )
+
+
+def test_compression_failure_preserves_private_snapshot_and_concurrent_writes(tmp_path):
+    active = tmp_path / "job.err"
+    active.write_text("diagnostic record")
+    first = tmp_path / "job.err.1.gz"
+    first.write_bytes(gzip.compress(b"previous record"))
+    result = _run_with_stub(tmp_path, "gzip", 'echo new >> "$TOOLHUB_LOG_DIR/job.err"\necho partial\nexit 1\n')
+    assert result.returncode != 0
+    assert active.read_text() == "new\n"
+    pending = tmp_path / "job.err.rotate-pending"
+    assert pending.read_text() == "diagnostic record"
+    assert pending.stat().st_mode & 0o777 == 0o600
+    assert gzip.decompress(first.read_bytes()) == b"previous record"
+    assert not list(tmp_path.glob("*.rotate.*"))
+
+    retry = run_rotate(tmp_path)
+    assert retry.returncode == 0
+    assert active.read_text() == "new\n"
+    assert gzip.decompress(first.read_bytes()) == b"diagnostic record"
+    assert gzip.decompress((tmp_path / "job.err.2.gz").read_bytes()) == b"previous record"
+    assert not pending.exists()
+
+
+def test_copy_failure_preserves_live_log_and_rotations(tmp_path):
+    active = tmp_path / "job.err"
+    active.write_text("diagnostic record")
+    first = tmp_path / "job.err.1.gz"
+    first.write_bytes(gzip.compress(b"previous record"))
+    result = _run_with_stub(tmp_path, "cp", 'echo partial > "$3"\nexit 1\n')
+    assert result.returncode != 0
+    assert active.read_text() == "diagnostic record"
+    assert gzip.decompress(first.read_bytes()) == b"previous record"
+    assert not list(tmp_path.glob("*.rotate*"))

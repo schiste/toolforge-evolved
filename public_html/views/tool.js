@@ -25,7 +25,7 @@ import {
 import { signedIn } from "../lib/core/session.js";
 import { SYNC_STATUS, clearLocalToolDraft, demoRevisionsFor } from "../lib/core/store.js";
 import { authorProfileUrl } from "../lib/core/author-index.js";
-import { navigateTo, personHref, toolHref } from "../lib/core/routing.js";
+import { navigateTo, personHref, skillsCatalogHref, toolHref } from "../lib/core/routing.js";
 import { avatar, toolIcon } from "../lib/atoms/avatar.js";
 import { completenessList, completenessMeter, endorsementChip, fitChip, statusBadge } from "../lib/atoms/badges.js";
 import { button } from "../lib/atoms/button.js";
@@ -406,7 +406,8 @@ const CATALOG_SOURCE_LABELS = {
 	verified_wiki_user_script_owner: "Verified user-script owner curation",
 	wiki_gadget_definition: "Wiki gadget definition",
 	llm_inference: "Inferred from source code",
-	wiki_talk_page: "Wiki talk page"
+	wiki_talk_page: "Wiki talk page",
+	catalog_title_keyword: "Keyword inferred from the catalog title"
 };
 
 /** @param {unknown} value @returns {string} */
@@ -812,6 +813,20 @@ function skillMetadataSection(tool) {
 		<h2 class="toolpage__h2" id="skill-metadata-title">${t("tool.skillMetadataTitle", "Skill metadata")}</h2>
 		<p>${t("tool.skillMetadataIntro", "Skills can target several Wikimedia projects and carry their own resources and review metadata.")}</p>
 		${sections}
+	</section>`;
+}
+
+/** @param {Tool} tool */
+function relatedSkillsSection(tool) {
+	if (!tool.relatedArtifacts?.length) return "";
+	const items = tool.relatedArtifacts
+		.map(
+			(artifact) =>
+				`<li><a href="${esc(skillsCatalogHref({ id: artifact.evolved.artifact_id }))}" dir="auto">${esc(artifact.name)}</a></li>`
+		)
+		.join("");
+	return `<section class="catalog-evidence" aria-labelledby="related-skills-title">
+		<h2 class="toolpage__h2" id="related-skills-title">${t("tool.relatedSkills", "Related skills")}</h2><ul>${items}</ul>
 	</section>`;
 }
 
@@ -1249,6 +1264,7 @@ export async function viewTool(name) {
 				</div>
 				${catalogProvenancePanel(tool.catalogProjection, evolvedSummary?.health?.sourceHealth?.repository)}
 				${skillMetadataSection(tool)}
+				${relatedSkillsSection(tool)}
 				${catalogMetadataSection(tool)}
 
 				<div data-related-tools-slot></div>

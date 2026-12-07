@@ -162,6 +162,56 @@ def test_git_status_failure_fails_closed_before_pull(tmp_path: Path) -> None:
     assert (tmp_path / "head").read_text() == BEFORE_SHA, "status failure reached git pull"
 
 
+def test_migration_job_requests_one_gib_of_memory(tmp_path: Path) -> None:
+    source = DEPLOY.read_text()
+    function_start = source.index("run_with_tool_env() {")
+    function_end = source.index("\n}\n\nif [ -x \"$VENV_PY\" ]; then", function_start) + 2
+    function = source[function_start:function_end]
+    migration_call = next(
+        line.strip()
+        for line in source.splitlines()
+        if line.strip().startswith("run_with_tool_env migrate ")
+    )
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    toolforge_args = tmp_path / "toolforge-args"
+    toolforge = bin_dir / "toolforge"
+    toolforge.write_text(
+        "#!/bin/sh\n"
+        "printf \"%s\\n\" \"$@\" >> \"$TOOLFORGE_ARGS\"\n"
+    )
+    toolforge.chmod(0o755)
+    fake_python = bin_dir / "python"
+    fake_python.write_text("#!/bin/sh\nexit 0\n")
+    fake_python.chmod(0o755)
+
+    wrapper = tmp_path / "run-migration.sh"
+    wrapper.write_text("#!/bin/sh\n" + function + "\n" + migration_call + "\n")
+    wrapper.chmod(0o755)
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "TOOLFORGE_ARGS": str(toolforge_args),
+        "VENV_PY": str(fake_python),
+        "REPO_DIR": str(tmp_path),
+        "deployment_diagnostics": str(tmp_path / "deployment-diagnostics.jsonl"),
+        "deploy_id": "test-deploy",
+    }
+
+    result = subprocess.run(
+        ["sh", str(wrapper)], capture_output=True, text=True, env=env, timeout=30, check=False
+    )
+
+    assert result.returncode == 0, result.stderr
+    args = toolforge_args.read_text().splitlines()
+    memory_index = args.index("--mem")
+    assert args[memory_index + 1] == "1Gi"
+    assert args[-1] == "migrate-deploy"
+    command = args[args.index("--command") + 1]
+    assert "migrate.py --require-configured-db" in command
+
+
 def test_failed_deploy_guidance_treats_predeploy_sha_as_reference_only() -> None:
     source = DEPLOY.read_text()
     marker = "report_emergency_recovery_guidance() {"

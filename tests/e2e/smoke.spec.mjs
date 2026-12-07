@@ -24,6 +24,41 @@ test.describe("deterministic app smoke", () => {
 
 	for (const route of routes) registerSmokeCase(route);
 
+	test("global search leads to typed AI skills with a credited author", async ({ page }) => {
+		const skill = {
+			name: "pageviews",
+			description: "Read Wikimedia pageview statistics.",
+			tool_names: [],
+			evolved: {
+				artifact_type: "skill",
+				artifact_id: "skill:pageviews",
+				authors: [{ name: "Andrew Lih", github_login: "fuzheado", person_id: "one" }],
+				skill: { resources: [{ uri: "skill://pageviews/SKILL.md" }] }
+			}
+		};
+		await page.route("**/v1/catalog/artifacts/?*", (route) =>
+			route.fulfill({ json: { count: 1, suggested_author: "fuzheado", results: [skill] } })
+		);
+		await page.goto(new URL("/search?q=fuzaheado", smoke.url).href);
+		const group = page.getByRole("region", { name: "AI skills" });
+		await expect(group.getByRole("link", { name: "Andrew Lih" })).toHaveAttribute("href", "/people/one");
+		await expect(group.getByRole("link", { name: "@fuzheado" })).toHaveAttribute(
+			"href",
+			"https://github.com/fuzheado"
+		);
+		await expect(group.getByRole("link", { name: "Search all categories for fuzheado" })).toBeVisible();
+		await group.getByRole("link", { name: "View 1 skill" }).click();
+		await expect(page).toHaveURL(/\/skills\?q=fuzaheado$/);
+		await expect(page.getByRole("heading", { name: "Browse AI skills" })).toBeVisible();
+		await expect(page.getByText("AI skill · 1 file")).toBeVisible();
+		await expect(page.locator("main [data-tool]")).toHaveCount(0);
+		await page.reload();
+		await expect(page.getByRole("link", { name: "pageviews", exact: true })).toBeVisible();
+		await page.goto(new URL("/skills", smoke.url).href);
+		await expect(page.getByRole("heading", { name: "Browse AI skills" })).toBeVisible();
+		await expect(page.locator("main [data-tool]")).toHaveCount(0);
+	});
+
 	test("cold enrichment settles without a render loop or shared account spinner", async ({ page }) => {
 		await page.addInitScript(() => {
 			window.__routeRenderStarts = 0;

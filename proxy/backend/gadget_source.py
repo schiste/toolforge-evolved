@@ -122,11 +122,11 @@ def _body_for(http: requests.Session, gadget: WikiGadget) -> str:
     return "\n\n".join(parts)[:MAX_BODY_CHARS]
 
 
-def _stale(session: Session, limit: int) -> list[WikiGadget]:
+def _stale_ids(session: Session, limit: int) -> list[int]:
     """Return the gadgets to read this run, never-read ones first."""
     return list(
         session.execute(
-            select(WikiGadget)
+            select(WikiGadget.id)
             .where(WikiGadget.deleted_at.is_(None))
             .order_by(WikiGadget.body_fetched_at.is_(None).desc(), WikiGadget.body_fetched_at, WikiGadget.id)
             .limit(max(1, limit))
@@ -153,7 +153,7 @@ def refresh(*, limit: int = DEFAULT_LIMIT) -> dict[str, int]:
     with db.session_scope() as session:
         # Ids only: the rows are re-read per chunk, so holding the objects here
         # would keep every body of the run alive for the sake of a primary key.
-        ids = [gadget.id for gadget in _stale(session, limit)]
+        ids = _stale_ids(session, limit)
     summary["examined"] = len(ids)
     if not ids:
         return summary

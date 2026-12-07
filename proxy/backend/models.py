@@ -2126,10 +2126,8 @@ class ListRevisionChange(Base):
     than fetched while a page renders.
 
     A row is written for every revision examined, including one whose diff
-    touched no tool and one whose diff could not be read. Absence therefore
-    means "not looked at yet" and never "looked at and found nothing", which is
-    what lets the job find its remaining work by anti-join instead of
-    re-fetching every revision it has already seen.
+    touched no tool and one whose diff could not be read. The job retries
+    transient failures after a cooldown measured from `fetched_at`.
     """
 
     __tablename__ = "list_revision_changes"
@@ -2316,3 +2314,64 @@ class ToolInference(Base):
     # fact nobody ever wrote the reply down. NULL is how those rows are found.
     reply: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     checked_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SkillSnapshot(Base):
+    """Immutable file inventory and source revision of one registered skill."""
+
+    __tablename__ = "skill_snapshots"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    artifact_id: Mapped[str] = mapped_column(String(70), index=True)
+    repository: Mapped[str] = mapped_column(Text)
+    root: Mapped[str] = mapped_column(Text)
+    revision: Mapped[str] = mapped_column(String(64))
+    digest: Mapped[str] = mapped_column(String(64))
+    uri: Mapped[str] = mapped_column(String(255), index=True)
+    frontmatter: Mapped[dict] = mapped_column(JSON)
+    manifest: Mapped[list] = mapped_column(JSON)
+    analysis: Mapped[dict] = mapped_column(JSON)
+
+
+class SkillSnapshotFile(Base):
+    """Exact raw bytes addressed by the hash of the complete resource URI."""
+
+    __tablename__ = "skill_snapshot_files"
+    snapshot_id: Mapped[str] = mapped_column(ForeignKey("skill_snapshots.id"), primary_key=True)
+    uri_hash: Mapped[str] = mapped_column(String(64), primary_key=True, index=True)
+    uri: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    mime: Mapped[str] = mapped_column(String(128))
+    size: Mapped[int] = mapped_column(Integer)
+    digest: Mapped[str] = mapped_column(String(71))
+    body: Mapped[bytes] = mapped_column(LargeBinary(length=16 * 1024 * 1024))
+
+
+class SkillPublication(Base):
+    """Public version pointer, changed only by an exact-snapshot review."""
+
+    __tablename__ = "skill_publications"
+    artifact_id: Mapped[str] = mapped_column(String(70), primary_key=True)
+    snapshot_id: Mapped[str] = mapped_column(ForeignKey("skill_snapshots.id"), index=True)
+    reviewer: Mapped[str] = mapped_column(String(255))
+    policy: Mapped[str] = mapped_column(String(64))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    withdrawn: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class SkillRelatedTool(Base):
+    """Canonical tool names explicitly associated with a published skill."""
+
+    __tablename__ = "skill_related_tools"
+    artifact_id: Mapped[str] = mapped_column(ForeignKey("skill_publications.artifact_id"), primary_key=True)
+    tool_name: Mapped[str] = mapped_column(String(255), primary_key=True, index=True)
+
+
+class SkillReviewEvent(Base):
+    """History of changes to the public skill projection."""
+
+    __tablename__ = "skill_review_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    snapshot_id: Mapped[str] = mapped_column(ForeignKey("skill_snapshots.id"), index=True)
+    action: Mapped[str] = mapped_column(String(16))
+    reviewer: Mapped[str] = mapped_column(String(255))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

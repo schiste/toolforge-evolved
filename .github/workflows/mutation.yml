@@ -143,7 +143,7 @@ jobs:
                       scope: "public_html/lib/organisms/**/*.js,!public_html/lib/organisms/force-graph.js,!public_html/lib/organisms/quickview.js"
                       floor: "42"
                     - name: views-a
-                      scope: "public_html/views/home.js,public_html/views/search.js,public_html/views/tool.js"
+                      scope: "public_html/views/home.js,public_html/views/search.js,public_html/views/search-people.js,public_html/views/tool.js"
                       floor: "68"
                     - name: views-b
                       scope: "public_html/views/lists.js,public_html/views/toolforms.js"
@@ -173,7 +173,7 @@ jobs:
                       scope: "public_html/views/account-settings.js,public_html/views/accounts.js,public_html/views/developer-settings.js,public_html/views/my-tools.js"
                       floor: "42"
                     - name: views-catalog
-                      scope: "public_html/views/recent.js,public_html/views/statistics.js,public_html/views/userscripts.js"
+                      scope: "public_html/views/recent.js,public_html/views/skills.js,public_html/views/statistics.js,public_html/views/userscripts.js"
                       floor: "58"
                     - name: views-ops
                       scope: "public_html/views/workers.js,public_html/views/crawler.js,public_html/views/mcp-server.js,public_html/views/digests.js,public_html/views/changelog.js,public_html/views/audit.js,public_html/views/static-routes.js,public_html/views/members.js,public_html/views/community.js,public_html/i18n/locales.js,public_html/lib/workers/graph-layout-worker.js"

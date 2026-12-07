@@ -23,6 +23,7 @@ from backend import job_catalog  # noqa: E402
 #: table, in a single burst.
 LONG_WRITER = "projection-refresh"
 PERSON_TABLE_HOURLY_JOBS = ("people-identity-reconcile",)
+PROJECTION_MAX_MEASURED_SECONDS = 28.8 * 60
 
 
 def _start_minute(schedule: str) -> int:
@@ -38,34 +39,36 @@ def declared():
 
 
 @pytest.mark.parametrize("name", PERSON_TABLE_HOURLY_JOBS)
-def test_an_hourly_person_job_never_starts_inside_the_long_writers_window(name, declared):
-    """The defect: `people-identity-reconcile` ran at :43, two minutes after
-    `projection-refresh` started at :41, and collected 32 `Lock wait timeout
-    exceeded` aborts on `UPDATE person_identifiers` -- one email each. It
-    already retries lock aborts, but its budget is half its own timeout and
-    cannot outlast a 29-minute hold, so the retry could never have fixed this.
+def test_projection_refresh_finishes_before_the_next_measured_identity_pass(name, declared):
+    """A :00 start follows the :33 identity job and clears its next measured run.
 
-    The window is the long writer's timeout, not its typical duration: the
-    timeout is what it is *allowed* to hold for, and scheduling against a
-    median is how this recurs the next time a run is slow.
+    Production logs showed every :41 projection run deferring because the
+    identity job was still active. The observed projection maximum is 28.8m;
+    starting at :00 leaves four minutes before the next :33 identity run. The
+    projection lock still protects an outlier by deferring the overlapping
+    stage, and this assertion makes the measured schedule margin explicit.
     """
     writer, job = declared[LONG_WRITER], declared[name]
-    start = _start_minute(writer.schedule)
-    occupied = {(start + offset) % 60 for offset in range(math.ceil(writer.timeout_seconds / 60) + 1)}
-    assert _start_minute(job.schedule) not in occupied, (
-        f"{name} starts at :{_start_minute(job.schedule):02d}, inside {LONG_WRITER}'s "
-        f"window of :{start:02d} + {writer.timeout_seconds // 60}m"
+    writer_start = _start_minute(writer.schedule)
+    identity_start = _start_minute(job.schedule)
+    assert writer_start == 0, f"{LONG_WRITER} must start at :00, after the previous :33 identity run"
+    available_seconds = (identity_start - writer_start) * 60
+    assert PROJECTION_MAX_MEASURED_SECONDS < available_seconds, (
+        f"{LONG_WRITER}'s measured {PROJECTION_MAX_MEASURED_SECONDS / 60:.1f}m pass "
+        f"does not clear {name}'s :{identity_start:02d} start from :{writer_start:02d}"
     )
 
 
 def test_the_long_writers_window_still_leaves_an_hourly_slot_free(declared):
-    """Raising that timeout is what makes the window swallow the hour.
+    """Keep the timeout below one period of every colliding hourly writer.
 
-    At 45 minutes the window covers three quarters of every clock hour and a
-    free minute still exists. Past roughly 50 there is nowhere left to put an
-    hourly job, and this fails rather than letting the next timeout increase
-    silently recreate the collision it was placed around.
+    A several-hour timeout would let one projection run overlap multiple hourly
+    identity passes even though the projection itself is scheduled less often.
     """
     writer = declared[LONG_WRITER]
+    assert writer.timeout_seconds > 0
+    hourly_period = min(declared[name].expected_interval_minutes for name in PERSON_TABLE_HOURLY_JOBS)
     occupied = math.ceil(writer.timeout_seconds / 60) + 1
-    assert occupied < 60, f"{LONG_WRITER}'s timeout leaves no free minute in the hour"
+    assert occupied < hourly_period, (
+        f"{LONG_WRITER}'s timeout can span multiple {hourly_period}-minute identity periods"
+    )

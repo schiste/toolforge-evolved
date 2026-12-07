@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Toolforge job entrypoint for official Toolhub crawler source indexing."""
 
+import json
 import os
+import resource
 import sys
 
 from backend import job_runner, toolinfo_sources
@@ -14,12 +16,24 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
+def _peak_rss_mib() -> int:
+    """Return the process high-water RSS in MiB on Linux and macOS."""
+    peak = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    peak_bytes = peak if sys.platform == "darwin" else peak * 1024
+    return peak_bytes // (1024 * 1024)
+
+
 def main() -> int:
     """Refresh official crawler source mappings in the local DB."""
     limit = _int_env("TOOLINFO_SOURCE_INDEX_LIMIT", 150)
 
     def body() -> None:
-        summary = toolinfo_sources.index_official_crawler_sources(limit=limit)
+        def report_progress(event: dict[str, int | str]) -> None:
+            checkpoint = {**event, "peakRssMiB": _peak_rss_mib()}
+            sys.stdout.write("toolinfo-sources-progress: " + json.dumps(checkpoint, sort_keys=True) + "\n")
+            sys.stdout.flush()
+
+        summary = toolinfo_sources.index_official_crawler_sources(limit=limit, progress=report_progress)
         sys.stdout.write(
             "toolinfo-sources: "
             f"limit={limit} "

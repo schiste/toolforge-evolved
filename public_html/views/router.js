@@ -94,6 +94,7 @@ export function loadRouteModule(specifier, loader, retryLoader = undefined) {
 }
 const loadHome = () => loadRouteModule("./home.js", () => import("./home.js"));
 const loadSearch = () => loadRouteModule("./search.js", () => import("./search.js"));
+const loadSkills = () => loadRouteModule("./skills.js", () => import("./skills.js"));
 const loadTool = () => loadRouteModule("./tool.js", () => import("./tool.js"));
 const loadAuthors = () => loadRouteModule("./authors.js", () => import("./authors.js"));
 const loadAccounts = () => loadRouteModule("./accounts.js", () => import("./accounts.js"));
@@ -388,6 +389,10 @@ export function dispatch() {
 		);
 	}
 	if (seg[0] === "search") return loadSearch().then((m) => m.viewSearch());
+	if (seg[0] === "skills" && !seg[1]) {
+		const params = new URLSearchParams(location.search);
+		return loadSkills().then((m) => m.viewSkillsCatalog(params));
+	}
 	if (seg[0] === "by" && seg[1]) return loadAuthors().then((m) => m.viewAuthor(decodeURIComponent(seg[1])));
 	if (seg[0] === "people" && !seg[1]) {
 		return new URLSearchParams(location.search).has("account")
@@ -414,7 +419,12 @@ export function dispatch() {
  * @returns {boolean}
  */
 function navHrefMatches(pathHash, href) {
-	if (href === "/search") return pathHash === "/search" || pathHash.startsWith("/search/");
+	if (href === "/search") {
+		if (pathHash !== "/search" && !pathHash.startsWith("/search/")) return false;
+		const params = new URLSearchParams(location.search);
+		const type = params.get("artifact_type");
+		return type === "tool" || (type !== "skill" && !params.get("q")?.trim());
+	}
 	if (href === "/lists") return pathHash === "/lists" || pathHash.startsWith("/lists/");
 	if (href === "/graph") return pathHash === "/graph" || pathHash.startsWith("/graph/");
 	if (href === "/digests") return pathHash === "/digests" || pathHash.startsWith("/digests/");
