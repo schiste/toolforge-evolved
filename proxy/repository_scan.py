@@ -670,14 +670,6 @@ def _acquire_clone(url: str) -> _Source:
         )
 
 
-def _tool_repository(record: dict[str, Any]) -> str:
-    for key in ("repository", "repository_url", "source_repository"):
-        value = repository_url(record.get(key))
-        if value:
-            return value
-    return ""
-
-
 def _raw_tool_repository(record: dict[str, Any]) -> str:
     for key in ("repository", "repository_url", "source_repository"):
         value = record.get(key)
