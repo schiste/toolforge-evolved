@@ -130,6 +130,8 @@ jobs:
                       proxy/requirements.txt
                       tools/python-quality-requirements.txt
             - run: pip install -r tools/python-quality-requirements.txt
+            - name: Check unused Python exports and runtime dependencies
+              run: time python tools/check_dead_python.py
             - name: Ruff lint
               run: ruff check proxy
             - name: Ruff format
